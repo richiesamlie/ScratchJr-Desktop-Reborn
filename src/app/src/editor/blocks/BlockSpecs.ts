@@ -1,6 +1,7 @@
 import Localization from '../../utils/Localization';
 import IO from '../../platform/IO';
 import SoundLib from '../../utils/SoundLib';
+import { DEFAULT_EMOTE, EMOTE_BLOCK_ICONS } from './Emotes';
 import type Block from './Block';
 import type Sprite from '../engine/Sprite';
 
@@ -221,7 +222,7 @@ export default class BlockSpecs {
     static setupPalettesDef () {
         return [['onflag', 'onclick', 'ontouch', 'ontouchsprite', 'ontouchcolor', 'onmessage', 'message'],
             ['forward', 'back', 'up', 'down', 'right', 'left', 'flipX', 'hop', 'home', 'randompos'],
-            ['say', 'space', 'grow', 'shrink', 'same', 'space', 'hide', 'show', 'space', 'color', 'fade'],
+            ['say', 'emote', 'space', 'grow', 'shrink', 'same', 'space', 'hide', 'show', 'space', 'color', 'fade'],
             [],
             ['wait', 'waitrandom', 'stopmine', 'setspeed', 'repeat'],
             ['endstack', 'forever', 'randompage']];
@@ -298,6 +299,8 @@ export default class BlockSpecs {
             'say': ['say', BlockSpecs.getImageFrom('assets/blockicons/Say', 'svg'),
                 BlockSpecs.pinkCmd, 't',
                 Localization.localize('SAY_BLOCK_DEFAULT_ARGUMENT'), BlockSpecs.pinkCmdH, null, null, BlockSpecs.cmdS],
+            'emote': ['emote', EMOTE_BLOCK_ICONS,
+                BlockSpecs.pinkCmd, 'm', DEFAULT_EMOTE, BlockSpecs.pinkCmdH, null, null, BlockSpecs.cmdS],
             'show': ['show', BlockSpecs.getImageFrom('assets/blockicons/Appear', 'svg'),
                 BlockSpecs.pinkCmd, null, null, BlockSpecs.pinkCmdH, null, null, BlockSpecs.cmdS],
             'hide': ['hide', BlockSpecs.getImageFrom('assets/blockicons/Disappear', 'svg'),
@@ -373,6 +376,7 @@ export default class BlockSpecs {
                 CHARACTER_NAME: s.name ? s.name : s.str
             }),
             'say': Localization.localize('BLOCK_DESC_SAY'),
+            'emote': Localization.localizeWithFallback('BLOCK_DESC_EMOTE', 'SHOW FEELING'),
             'show': Localization.localize('BLOCK_DESC_SHOW'),
             'hide': Localization.localize('BLOCK_DESC_HIDE'),
             'grow': Localization.localize('BLOCK_DESC_GROW'),

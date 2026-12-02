@@ -152,7 +152,9 @@ export function inappBlocksGuide () {
         BLOCKS_TOUCH_CHARACTER: 'Start on touching character',
         BLOCKS_TOUCH_CHARACTER_DESCRIPTION: 'Choose another character on this page using the picture button. During play, starts when they touch, like Start on Bump but only for that character. It can repeat while they remain touching. A missing target does nothing; choose again after deleting the target or copying the script to another page.',
         BLOCKS_RANDOM_PAGE: 'Go to random page',
-        BLOCKS_RANDOM_PAGE_DESCRIPTION: 'Changes to a random page in the project.'
+        BLOCKS_RANDOM_PAGE_DESCRIPTION: 'Changes to a random page in the project.',
+        BLOCKS_EMOTE: 'Show Feeling',
+        BLOCKS_EMOTE_DESCRIPTION: 'Shows a picture bubble above the character with a playful reaction—no typing needed.'
     };
     for (const [key, fallback] of Object.entries(reborn)) {
         gn(key)!.textContent = Localization.localizeWithFallback(key, fallback);

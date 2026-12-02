@@ -68,6 +68,7 @@ export default class Prims {
             shrink: Prims.Shrink,
             same: Prims.Same,
             say: Prims.Say,
+            emote: Prims.Emote,
             color: Prims.Color,
             fade: Prims.Fade
         };
@@ -132,6 +133,29 @@ export default class Prims {
         if (strip.count < 0) {
             strip.count = Math.max(30, Math.round(str.length / 8) * 30); // 7 chars per seconds;
             s.openBalloon(str);
+            Prims.setTime(strip);
+        } else {
+            var count = strip.count;
+            count--;
+            if (count < 0) {
+                strip.count = -1;
+                s.closeBalloon();
+                Prims.showTime(strip);
+                strip.thisblock = strip.thisblock.next!;
+            } else {
+                strip.waitTimer = tinterval;
+                strip.count = count;
+            }
+        }
+    }
+    static Emote (strip: Thread) {
+        var b = strip.thisblock;
+        var s = strip.spr;
+        var emote = b.getArgValue();
+        if (strip.count < 0) {
+            // Fixed ~1.8s beat-by-beat duration (28 ticks * 2 * 32ms ~ 1.8s, matching Say("hi"))
+            strip.count = 28;
+            s.openEmoteBalloon(emote);
             Prims.setTime(strip);
         } else {
             var count = strip.count;

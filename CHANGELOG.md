@@ -3,6 +3,17 @@
 All notable changes to **ScratchJr Reborn**. The repo is developed on
 `master`; releases are tagged `vX.Y.Z` and built by CI.
 
+## [v2.17.0] - 2026-12-02
+
+**Minor Release: Pre-Reader Expressive Storytelling `emote` Block, Custom Vector Emote Art, Character Micro-Reactions, and Touch Picker Support.**
+
+### Features
+- **Pre-Reader Expressive Storytelling `emote` Block (`src/app/src/editor/blocks/Emotes.ts`, `BlockSpecs.ts`, `Prims.ts`, `Sprite.ts`, `Menu.ts`, `BlockArg.ts`)**:
+  - Added the Pink Looks `emote` block next to `say` with a zero-keyboard 3×3 visual picker (`Happy`, `Love`, `Laugh`, `Surprised`, `Sad`, `Sleepy`, `Idea`, `Question`, `Celebrate`).
+  - Added 18 custom ScratchJr-style vector assets (`src/app/assets/blockicons/Emote_*.svg` mini-bubble block icons and `src/app/assets/emotes/*.svg` borderless stage bubble art).
+  - Rendered a clean white rounded stage picture bubble (`dataset.kind = "emote"`) with dynamic pointer-tail tracking, matching character and icon CSS micro-animations (`prefers-reduced-motion` compliant), ~1.8s beat-by-beat pacing, and ~0.9s live idle preview on dropdown selection.
+  - Added primary touch/pen `pointerdown` support to `Menu.ts` dropdown tiles and documented the block in `src/app/inapp/blocks.html`.
+
 ## [v2.16.0] - 2026-11-26
 
 **Final Stable Release: CI Quality Gates, TypeScript Static Analysis (`oxlint`), Security & Cross-Host Parity Hardening, and Production Asset Optimization.**

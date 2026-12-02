@@ -10,6 +10,7 @@
 import { enginePorts } from './ports';
 import { getModelRefAs, setModelRef } from '../modelRegistry';
 import BlockSpecs from '../blocks/BlockSpecs';
+import { EMOTE_ANIMATIONS, getEmoteStageIconPath, normalizeEmote } from '../blocks/Emotes';
 import PlatformBridge from '../../platform/PlatformBridge';
 import IO from '../../platform/IO';
 import MediaLib from '../../platform/MediaLib';
@@ -76,6 +77,8 @@ export default class Sprite {
     color!: string;
     border!: HTMLCanvasElement;
     balloon: HTMLElement | null = null;
+    emoteClass: string | null = null;
+    emotePreviewTimer: ReturnType<typeof setTimeout> | null = null;
     page!: Page;
     watermark!: Element;
     thumbnail!: HTMLElement;
@@ -358,9 +361,11 @@ export default class Sprite {
         this.colorEffect = 0;
         this.fadeEffect = 0;
         this.applyEffects();
+        this.clearEmoteReaction();
     }
 
     goHome () {
+        this.closeBalloon();
         this.setPos(this.homex, this.homey);
         this.scale = this.homescale;
         this.shown = this.homeshown;
@@ -798,17 +803,33 @@ Math.floor(h));
     // Balloon
     //////////////////////////////////////////////////
 
+    clearEmoteReaction () {
+        if (this.emotePreviewTimer != null) {
+            clearTimeout(this.emotePreviewTimer);
+            this.emotePreviewTimer = null;
+        }
+        if (this.emoteClass && this.img && this.img.classList) {
+            this.img.classList.remove(this.emoteClass);
+        }
+        this.emoteClass = null;
+    }
+
     closeBalloon () {
+        this.clearEmoteReaction();
         if (!this.balloon) {
             return;
         }
-        this.balloon.parentNode!.removeChild(this.balloon);
+        if (this.balloon.parentNode) {
+            this.balloon.parentNode.removeChild(this.balloon);
+        }
         this.balloon = null;
     }
 
     openBalloon (label: string) {
         if (this.balloon) {
             this.closeBalloon();
+        } else {
+            this.clearEmoteReaction();
         }
         var w = 200;
         var h = 36;
@@ -864,6 +885,71 @@ Math.floor(h));
         this.drawBalloon();
     }
 
+    openEmoteBalloon (emote: unknown) {
+        const name = normalizeEmote(emote);
+        const anim = EMOTE_ANIMATIONS[name];
+        this.closeBalloon();
+
+        const w = 58;
+        const h = 54;
+        const spriteWidth = (this.div && this.div.offsetWidth) ? this.div.offsetWidth : 0;
+        const offset = (this.screenLeft() + (spriteWidth * this.scale / 2)) - (w / 2);
+        const dx = Math.round((offset < 0) ? 0 : (offset + w) > 480 ? 478 - w : offset);
+        let dy = this.screenTop() - h;
+        if (dy < 2) {
+            dy = 2;
+        }
+
+        const container = enginePorts().getStage().currentPage.div;
+        this.balloon = newDiv(container, 0, 0, w, h, {
+            position: 'absolute',
+            left: '0px',
+            top: '0px',
+            zIndex: 2,
+            visibility: 'visible'
+        });
+        this.balloon.dataset.kind = 'emote';
+        this.balloon.className = 'emote-balloon';
+        this.balloon.left = dx;
+        this.balloon.top = dy;
+        this.balloon.style.webkitTransform = 'translate3d(' + dx + 'px,' + dy + 'px, 0px)';
+
+        const bimg = document.createElement('img');
+        bimg.className = 'emote-balloon-bg';
+        setProps(bimg.style, {
+            position: 'absolute',
+            left: '0px',
+            top: '0px',
+            zIndex: 2
+        });
+        this.balloon.appendChild(bimg);
+
+        const content = document.createElement('div');
+        content.className = 'emote-balloon-content';
+        const iconImg = document.createElement('img');
+        iconImg.className = 'emote-balloon-icon ' + anim.iconClass;
+        iconImg.src = getEmoteStageIconPath(name);
+        iconImg.alt = '';
+        iconImg.draggable = false;
+        content.appendChild(iconImg);
+        this.balloon.appendChild(content);
+
+        this.drawBalloon();
+
+        if (this.img && this.img.classList) {
+            this.img.classList.add(anim.spriteClass);
+            this.emoteClass = anim.spriteClass;
+        }
+    }
+
+    previewEmote (emote: unknown, durationMs = 900) {
+        this.openEmoteBalloon(emote);
+        this.emotePreviewTimer = setTimeout(() => {
+            this.emotePreviewTimer = null;
+            this.closeBalloon();
+        }, durationMs);
+    }
+
     updateBubble () {
         if (this.balloon == null) {
             return;
@@ -885,11 +971,17 @@ Math.floor(h));
     }
 
     drawBalloon () {
-        var img = this.balloon!.childNodes[0] as HTMLImageElement;
-        var w = this.balloon!.offsetWidth;
-        var h = this.balloon!.offsetHeight;
+        if (!this.balloon || !BlockSpecs.balloon) {
+            return;
+        }
+        var img = this.balloon.childNodes[0] as HTMLImageElement;
+        if (!img) {
+            return;
+        }
+        var w = this.balloon.offsetWidth || 58;
+        var h = this.balloon.offsetHeight || 54;
         var curve = 6;
-        var dx = this.balloon!.left!;
+        var dx = this.balloon.left || 0;
         var x = this.xcoor;
         var h2 = h - 8;
         var w2 = w - 1;
@@ -911,6 +1003,9 @@ Math.floor(h));
         var a = str.split('h-2');
         var b = a[1].split('h-1');
         str = a[0] + 'h' + (-side1 + 7 + curve) + b[0] + 'h' + (-side2 + 7 + curve) + b[1];
+        if (this.balloon.dataset && this.balloon.dataset.kind === 'emote') {
+            str = str.replace('fill="#28A5DA" stroke="#FFFFFF"', 'fill="#FFFFFF" stroke="#C88ED6" stroke-width="2"');
+        }
         img.src = 'data:image/svg+xml;base64,' + utf8ToBase64(str);
     }
 

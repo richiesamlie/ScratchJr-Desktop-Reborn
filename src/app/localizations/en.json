@@ -421,5 +421,8 @@
     "BLOCK_DESC_COLOR": "COLOR",
     "BLOCKS_FADE": "Fade",
     "BLOCKS_FADE_DESCRIPTION": "Makes the character semi-transparent.",
-    "BLOCK_DESC_FADE": "FADE"
+    "BLOCK_DESC_FADE": "FADE",
+    "BLOCKS_EMOTE": "Show Feeling",
+    "BLOCKS_EMOTE_DESCRIPTION": "Shows a picture bubble above the character with a playful reaction—no typing needed.",
+    "BLOCK_DESC_EMOTE": "SHOW FEELING"
 }

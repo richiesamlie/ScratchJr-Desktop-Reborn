@@ -22,7 +22,7 @@ ScratchJr (static orchestrator: story state, autosave, focus, statics;
   │                       └── Block / BlockArg — visual blocks, .next/.prev/.inside chains
   ├── Runtime        — thread scheduler (setInterval-driven state machine)
   │     └── Thread   — per-running-script execution state (thisblock, waitTimer, stack…)
-  │           └── Prims — the primitives (Home, Say, Move, FlipX, RandomPos, Color, Fade…)
+  │           └── Prims — the primitives (Home, Say, Emote, Move, FlipX, RandomPos, Color, Fade…)
   ├── Thumbs         — sprite strip + storyboard page strip UI, thumbnails, drag math
   ├── Palette / ScriptsPane / UI — block palette (comfortRatio spacing), script editing, chrome
   ├── SoundPicker / SoundLib — curated 16-sound modal picker & custom audio import
@@ -61,6 +61,7 @@ Scripts are block chains. When the green flag (or a touch/bump/color/message tri
 | `flipX` | Motion | Toggles sprite horizontal mirror state (`flip` boolean / `scaleX(-1)`) |
 | `randompos` | Motion | Picks a random grid target `(0..19, 0..14)` and glides smoothly at the sprite's speed |
 | `color` | Looks | Shifts sprite hue by `arg * 36deg` via CSS `hue-rotate(...)` filter |
+| `emote` | Looks | Displays a white picture bubble with one of 9 storytelling SVGs and matching character/icon CSS micro-animations (silent, ~1.8s beat, ~0.9s idle live preview on pick) |
 | `fade` | Looks | Adjusts sprite ghosting (`-10..10`), clamped to a minimum 20% opacity so sprites stay interactive |
 | `waitrandom` | Flow | Waits a random tick count in `[0, arg]` tenths of a second |
 | `randompage` | End | Switches to a random page $p \neq \text{currentPage}$ when project has $>1$ page |

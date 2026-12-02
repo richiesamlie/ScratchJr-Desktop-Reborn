@@ -24,7 +24,7 @@ export default class Menu {
     static openDropDown (b: HTMLElement, fcn: (e: MouseEvent, mu: HTMLElement, b: HTMLElement, c: string) => void) {
         var size = 50;
         const block = getModelRefAs<Block>(b, 'block')!;
-        var color = block.blocktype == 'setspeed' ? 'orange' : 'yellow';
+        var color = block.blocktype == 'setspeed' ? 'orange' : (block.blocktype == 'emote' ? 'pink' : 'yellow');
         var list = JSON.parse(block.arg.list);
         var num = block.arg.numperrow;
         var p = b.parentNode as HTMLElement & { width?: number };
@@ -93,6 +93,13 @@ export default class Menu {
             evt.preventDefault();
             evt.stopPropagation();
             fcn(evt, mu, block, c);
+        };
+        cs.onpointerdown = function (evt: PointerEvent) {
+            if (evt.isPrimary && (evt.pointerType === 'touch' || evt.pointerType === 'pen')) {
+                evt.preventDefault();
+                evt.stopPropagation();
+                fcn(evt, mu, block, c);
+            }
         };
     }
 

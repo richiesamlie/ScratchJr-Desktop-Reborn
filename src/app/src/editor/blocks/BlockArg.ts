@@ -455,20 +455,21 @@ export default class BlockArg {
             return;
         }
         block.arg.argValue = c.substring(c.indexOf('_') + 1, c.length);
+        block.arg.icon = c;
         var ctx = block.blockicon.getContext('2d')!;
         const bel = b as HTMLElement & { icon?: HTMLImageElement };
         bel.icon = BlockSpecs.getImageFrom('assets/blockicons/' + c, 'svg');
         const icon = bel.icon as HTMLImageElement;
-        ctx.clearRect(0, 0, 85 * scaleMultiplier * window.devicePixelRatio, 66 * scaleMultiplier * window.devicePixelRatio);
+        ctx.clearRect(0, 0, block.blockicon.width || 85 * scaleMultiplier * window.devicePixelRatio, block.blockicon.height || 66 * scaleMultiplier * window.devicePixelRatio);
         if (!icon.complete) {
             icon.onload = function () {
-                var w = icon.width;
-                var h = icon.height;
+                var w = icon.naturalWidth || icon.width || 76;
+                var h = icon.naturalHeight || icon.height || 66;
                 ctx.drawImage(icon, 0, 0, w, h, 0, 0, w * scaleMultiplier * window.devicePixelRatio, h * scaleMultiplier * window.devicePixelRatio);
             };
         } else {
-            var w = icon.width;
-            var h = icon.height;
+            var w = icon.naturalWidth || icon.width || 76;
+            var h = icon.naturalHeight || icon.height || 66;
             ctx.drawImage(icon, 0, 0, w, h, 0, 0, w * scaleMultiplier * window.devicePixelRatio, h * scaleMultiplier * window.devicePixelRatio);
         }
         if (Menu.openMenu) {
@@ -485,6 +486,18 @@ export default class BlockArg {
             enginePorts().storyStart('BlockArg.prototype.closePictureMenu');
         }
         Menu.openMenu = null;
+        if (block.blocktype === 'emote') {
+            try {
+                const rt = enginePorts().getRuntime();
+                const parentScripts = b.parentNode ? getModelRefAs<Scripts>(b.parentNode as HTMLElement, 'scripts') : undefined;
+                const sprTarget = parentScripts?.spr;
+                if (sprTarget && !enginePorts().isUserStart() && (!rt || typeof rt.inactive !== 'function' || rt.inactive())) {
+                    sprTarget.previewEmote(String(block.arg.argValue));
+                }
+            } catch (_) {
+                // Ignore in isolated harnesses where engine ports are not installed
+            }
+        }
     }
 
     static drawCustomColorIcon (cnv: HTMLCanvasElement, hexColor: string, scaleFactor: number) {

@@ -475,7 +475,17 @@ export default class ScratchJr {
 
     static stopStrips () {
         runtime.stopThreads();
-        stage.currentPage.updateThumb();
+        if (stage && stage.currentPage) {
+            if (stage.currentPage.div) {
+                for (let i = 0; i < stage.currentPage.div.childElementCount; i++) {
+                    const spr = getModelRefAs<Sprite>(stage.currentPage.div.childNodes[i] as HTMLElement, 'sprite');
+                    if (spr) {
+                        spr.closeBalloon();
+                    }
+                }
+            }
+            stage.currentPage.updateThumb();
+        }
     }
 
     static resetSprites () {
