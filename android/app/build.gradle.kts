@@ -10,9 +10,9 @@ android {
         applicationId = "org.scratchjr.android"
         minSdk = 24
         targetSdk = 36
-        // Unified release line: 2.17.0 ships as 21700 across Desktop, Android, and Web.
-        versionCode = 21700
-        versionName = "2.17.0"
+        // Unified release line: 2.18.0 ships as 21800 across Desktop, Android, and Web.
+        versionCode = 21800
+        versionName = "2.18.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

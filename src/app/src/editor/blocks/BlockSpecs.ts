@@ -2,6 +2,7 @@ import Localization from '../../utils/Localization';
 import IO from '../../platform/IO';
 import SoundLib from '../../utils/SoundLib';
 import { DEFAULT_EMOTE, EMOTE_BLOCK_ICONS } from './Emotes';
+import { DEFAULT_CRAYON_MODE, CRAYON_BLOCK_ICONS } from './Crayons';
 import type Block from './Block';
 import type Sprite from '../engine/Sprite';
 
@@ -222,7 +223,7 @@ export default class BlockSpecs {
     static setupPalettesDef () {
         return [['onflag', 'onclick', 'ontouch', 'ontouchsprite', 'ontouchcolor', 'onmessage', 'message'],
             ['forward', 'back', 'up', 'down', 'right', 'left', 'flipX', 'hop', 'home', 'randompos'],
-            ['say', 'emote', 'space', 'grow', 'shrink', 'same', 'space', 'hide', 'show', 'space', 'color', 'fade'],
+            ['say', 'emote', 'space', 'grow', 'shrink', 'same', 'space', 'hide', 'show', 'space', 'color', 'fade', 'crayon'],
             [],
             ['wait', 'waitrandom', 'stopmine', 'setspeed', 'repeat'],
             ['endstack', 'forever', 'randompage']];
@@ -315,6 +316,8 @@ export default class BlockSpecs {
                 BlockSpecs.pinkCmd, 'n', 1, BlockSpecs.pinkCmdH, -10, 10, BlockSpecs.cmdS],
             'fade': ['fade', BlockSpecs.getImageFrom('assets/blockicons/Fade', 'svg'),
                 BlockSpecs.pinkCmd, 'n', 1, BlockSpecs.pinkCmdH, -10, 10, BlockSpecs.cmdS],
+            'crayon': ['crayon', CRAYON_BLOCK_ICONS,
+                BlockSpecs.pinkCmd, 'm', DEFAULT_CRAYON_MODE, BlockSpecs.pinkCmdH, null, null, BlockSpecs.cmdS],
 
             'playsnd': ['playsnd', BlockSpecs.getImageFrom('assets/blockicons/Speaker', 'svg'),
                 BlockSpecs.limeCmd, 's', 'pop.mp3', BlockSpecs.limeCmdH, null, null, BlockSpecs.cmdS],
@@ -384,6 +387,7 @@ export default class BlockSpecs {
             'same': Localization.localize('BLOCK_DESC_RESET_SIZE'),
             'color': Localization.localizeWithFallback('BLOCK_DESC_COLOR', 'COLOR'),
             'fade': Localization.localizeWithFallback('BLOCK_DESC_FADE', 'FADE'),
+            'crayon': Localization.localizeWithFallback('BLOCK_DESC_CRAYON', 'CRAYON'),
             'playsnd': Localization.localize('BLOCK_DESC_PLAY_SOUND', {
                 SOUND_NAME: (b.getArgValue() && SoundLib.isLibrarySound(String(b.getArgValue())))
                     ? SoundLib.getLabel(String(b.getArgValue()))

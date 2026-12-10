@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Trazo de crayón",
+    "BLOCKS_CRAYON_DESCRIPTION": "Dibuja un rastro de color detrás del personaje mientras se mueve. Elige un color, arcoíris, levantar el crayón o borrar la página.",
+    "BLOCK_DESC_CRAYON": "CRAYÓN"
 }

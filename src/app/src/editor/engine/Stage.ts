@@ -95,6 +95,9 @@ export default class Stage {
     }
 
     resetPage (obj: Page) {
+        if (typeof obj.clearTrails === 'function') {
+            obj.clearTrails();
+        }
         var page = obj.div;
         for (var i = 0; i < page.childElementCount; i++) {
             var spr = getModelRefAs<Sprite>(page.childNodes[i] as HTMLElement, 'sprite')!;
@@ -102,6 +105,7 @@ export default class Stage {
                 continue;
             }
             if (spr.type == 'sprite') {
+                spr.resetTrail();
                 spr.goHome();
             }
         }
@@ -157,10 +161,16 @@ export default class Stage {
     loadPageThreads () {
         enginePorts().blur();
         var page = this.currentPage;
+        if (typeof page.clearTrails === 'function') {
+            page.clearTrails();
+        }
         for (var i = 0; i < page.div.childElementCount; i++) {
             var spr = getModelRefAs<Sprite>(page.div.childNodes[i] as HTMLElement, 'sprite')!;
             if (!spr) {
                 continue;
+            }
+            if (spr.type == 'sprite') {
+                spr.resetTrail();
             }
             spr.goHome();
             var sc = gn(spr.id + '_scripts')!;

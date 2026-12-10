@@ -154,7 +154,9 @@ export function inappBlocksGuide () {
         BLOCKS_RANDOM_PAGE: 'Go to random page',
         BLOCKS_RANDOM_PAGE_DESCRIPTION: 'Changes to a random page in the project.',
         BLOCKS_EMOTE: 'Show Feeling',
-        BLOCKS_EMOTE_DESCRIPTION: 'Shows a picture bubble above the character with a playful reaction—no typing needed.'
+        BLOCKS_EMOTE_DESCRIPTION: 'Shows a picture bubble above the character with a playful reaction—no typing needed.',
+        BLOCKS_CRAYON: 'Crayon Trail',
+        BLOCKS_CRAYON_DESCRIPTION: 'Draws a colorful trail behind the character as it moves. Pick a color, rainbow, lift the crayon off, or erase the page.'
     };
     for (const [key, fallback] of Object.entries(reborn)) {
         gn(key)!.textContent = Localization.localizeWithFallback(key, fallback);

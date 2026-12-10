@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "クレヨンのせん",
+    "BLOCKS_CRAYON_DESCRIPTION": "キャラクターがうごくうしろにカラフルなせんをかきます。いろ、にじいろ、おしまい、ページをけすをえらべます。",
+    "BLOCK_DESC_CRAYON": "クレヨン"
 }

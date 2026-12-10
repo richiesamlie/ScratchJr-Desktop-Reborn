@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Kritspår",
+    "BLOCKS_CRAYON_DESCRIPTION": "Ritar ett färgglatt spår bakom figuren när den rör sig. Välj en färg, regnbåge, lyft kritan eller sudda sidan.",
+    "BLOCK_DESC_CRAYON": "KRITA"
 }

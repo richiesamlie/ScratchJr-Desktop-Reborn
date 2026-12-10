@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Krijtspoor",
+    "BLOCKS_CRAYON_DESCRIPTION": "Tekent een kleurrijk spoor achter het personage terwijl het beweegt. Kies een kleur, regenboog, krijt uit of pagina wissen.",
+    "BLOCK_DESC_CRAYON": "KRIJT"
 }

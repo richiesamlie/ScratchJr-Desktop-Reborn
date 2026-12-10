@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Buntstiftspur",
+    "BLOCKS_CRAYON_DESCRIPTION": "Zeichnet eine bunte Spur hinter der Figur, während sie sich bewegt. Wähle eine Farbe, Regenbogen, Stift aus oder Seite löschen.",
+    "BLOCK_DESC_CRAYON": "BUNTSTIFT"
 }

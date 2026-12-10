@@ -24,7 +24,7 @@ export default class Menu {
     static openDropDown (b: HTMLElement, fcn: (e: MouseEvent, mu: HTMLElement, b: HTMLElement, c: string) => void) {
         var size = 50;
         const block = getModelRefAs<Block>(b, 'block')!;
-        var color = block.blocktype == 'setspeed' ? 'orange' : (block.blocktype == 'emote' ? 'pink' : 'yellow');
+        var color = block.blocktype == 'setspeed' ? 'orange' : ((block.blocktype == 'emote' || block.blocktype == 'crayon') ? 'pink' : 'yellow');
         var list = JSON.parse(block.arg.list);
         var num = block.arg.numperrow;
         var p = b.parentNode as HTMLElement & { width?: number };
@@ -70,9 +70,9 @@ export default class Menu {
             webkitTransform: dprCenterTransform(scaledIconSize, scaledIconSize)
         });
         if (!img.complete) {
-            img.onload = function () {
+            img.addEventListener('load', function () {
                 drawThumbnail(img, micon);
-            };
+            }, { once: true });
         } else {
             drawThumbnail(img, micon);
         }

@@ -13,9 +13,13 @@ import {newHTML, newDiv, gn,
     DEGTOR, getIdFor, setProps, utf8ToBase64, base64ToUtf8} from '../../utils/lib';
 import { sanitizeSvgElement } from '../../utils/svgSanitizer';
 
+const TRAIL_SCALE = 2;
+
 export default class Page {
     div: HTMLElement;
     bkg: HTMLElement;
+    trailCanvas: HTMLCanvasElement;
+    hasTrails: boolean = false;
     currentSpriteName!: string | undefined;
     id: string;
     md5!: string | undefined;
@@ -40,6 +44,19 @@ export default class Page {
             background: enginePorts().getStageColor()
         });
         this.bkg.type = 'background';
+        this.trailCanvas = document.createElement('canvas');
+        this.trailCanvas.className = 'stagetrail';
+        this.trailCanvas.width = 480 * TRAIL_SCALE;
+        this.trailCanvas.height = 360 * TRAIL_SCALE;
+        setProps(this.trailCanvas.style, {
+            position: 'absolute',
+            left: '0px',
+            top: '0px',
+            width: '480px',
+            height: '360px',
+            pointerEvents: 'none'
+        });
+        this.div.appendChild(this.trailCanvas);
         enginePorts().getStage().pages.push(this);
         if (!data) {
             this.emptyPage();
@@ -116,6 +133,56 @@ export default class Page {
         while (this.bkg.childElementCount > 0) {
             this.bkg.removeChild(this.bkg.childNodes[0]);
         }
+    }
+
+    drawTrailDot (x: number, y: number, color: string, width: number) {
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || width <= 0) {
+            return;
+        }
+        const ctx = this.trailCanvas.getContext('2d');
+        if (!ctx) {
+            return;
+        }
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x * TRAIL_SCALE, y * TRAIL_SCALE, (width / 2) * TRAIL_SCALE, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        this.hasTrails = true;
+    }
+
+    drawTrailSegment (x1: number, y1: number, x2: number, y2: number, color: string, width: number) {
+        if (
+            !Number.isFinite(x1) || !Number.isFinite(y1)
+            || !Number.isFinite(x2) || !Number.isFinite(y2)
+            || !Number.isFinite(width) || width <= 0
+        ) {
+            return;
+        }
+        const ctx = this.trailCanvas.getContext('2d');
+        if (!ctx) {
+            return;
+        }
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width * TRAIL_SCALE;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1 * TRAIL_SCALE, y1 * TRAIL_SCALE);
+        ctx.lineTo(x2 * TRAIL_SCALE, y2 * TRAIL_SCALE);
+        ctx.stroke();
+        ctx.restore();
+        this.hasTrails = true;
+    }
+
+    clearTrails () {
+        const ctx = this.trailCanvas.getContext('2d');
+        if (ctx) {
+            ctx.clearRect(0, 0, this.trailCanvas.width, this.trailCanvas.height);
+        }
+        this.hasTrails = false;
     }
 
     setBackground (name: string, fcn?: () => void) {
@@ -342,6 +409,13 @@ export default class Page {
                 ctx.drawImage(bkgImg, 0, 0, imgw, imgh, 0, 0, c.width, c.height);
             } catch (_) {
                 // Ignore draw error
+            }
+        }
+        if (this.hasTrails && this.trailCanvas) {
+            try {
+                ctx.drawImage(this.trailCanvas, 0, 0, this.trailCanvas.width, this.trailCanvas.height, 0, 0, c.width, c.height);
+            } catch (_) {
+                // Ignore trail draw error
             }
         }
         var scaleF = c.width / 480;

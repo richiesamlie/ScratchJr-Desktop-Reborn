@@ -69,6 +69,7 @@ export default class Prims {
             same: Prims.Same,
             say: Prims.Say,
             emote: Prims.Emote,
+            crayon: Prims.Crayon,
             color: Prims.Color,
             fade: Prims.Fade
         };
@@ -170,6 +171,14 @@ export default class Prims {
                 strip.count = count;
             }
         }
+    }
+    static Crayon (strip: Thread) {
+        var b = strip.thisblock;
+        var s = strip.spr;
+        s.setTrailMode(b.getArgValue());
+        Prims.showTime(strip);
+        strip.waitTimer = tinterval;
+        strip.thisblock = strip.thisblock.next!;
     }
     static GotoPage (strip: Thread) {
         var b = strip.thisblock;

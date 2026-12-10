@@ -6,6 +6,7 @@ import ScratchJr from '../ScratchJr';
 import Block from '../blocks/Block';
 import BlockArg from '../blocks/BlockArg';
 import BlockSpecs from '../blocks/BlockSpecs';
+import { normalizeCrayonMode } from '../blocks/Crayons';
 import ScriptsPane from './ScriptsPane';
 import Events from '../../utils/Events';
 import ScratchAudio from '../../utils/ScratchAudio';
@@ -656,6 +657,9 @@ export default class Scripts {
                     list[i][0] = 'playsnd';
                     list[i][1] = this.spr.sounds[0];
                 }
+                break;
+            case 'crayon':
+                list[i][1] = normalizeCrayonMode(list[i][1]);
                 break;
             default:
                 break;

@@ -387,12 +387,15 @@ export default class BlockArg {
         var ctx = cnv.getContext('2d')!;
         ctx.clearRect(0, 0, cnv.width, cnv.height);
         var icon = BlockSpecs.getImageFrom('assets/blockicons/' + this.icon, 'svg');
+        const draw = () => {
+            var w = icon.naturalWidth || icon.width || 76;
+            var h = icon.naturalHeight || icon.height || 66;
+            ctx.drawImage(icon, 0, 0, w, h, 0, 0, w * scale * window.devicePixelRatio, h * scale * window.devicePixelRatio);
+        };
         if (!icon.complete) {
-            icon.onload = function () {
-                ctx.drawImage(icon, 0, 0, icon.width, icon.height, 0, 0, icon.width * scale * window.devicePixelRatio, icon.height * scale * window.devicePixelRatio);
-            };
+            icon.addEventListener('load', draw, { once: true });
         } else {
-            ctx.drawImage(icon, 0, 0, icon.width, icon.height, 0, 0, icon.width * scale * window.devicePixelRatio, icon.height * scale * window.devicePixelRatio);
+            draw();
         }
         return cnv;
     }
@@ -461,16 +464,15 @@ export default class BlockArg {
         bel.icon = BlockSpecs.getImageFrom('assets/blockicons/' + c, 'svg');
         const icon = bel.icon as HTMLImageElement;
         ctx.clearRect(0, 0, block.blockicon.width || 85 * scaleMultiplier * window.devicePixelRatio, block.blockicon.height || 66 * scaleMultiplier * window.devicePixelRatio);
-        if (!icon.complete) {
-            icon.onload = function () {
-                var w = icon.naturalWidth || icon.width || 76;
-                var h = icon.naturalHeight || icon.height || 66;
-                ctx.drawImage(icon, 0, 0, w, h, 0, 0, w * scaleMultiplier * window.devicePixelRatio, h * scaleMultiplier * window.devicePixelRatio);
-            };
-        } else {
+        const draw = () => {
             var w = icon.naturalWidth || icon.width || 76;
             var h = icon.naturalHeight || icon.height || 66;
             ctx.drawImage(icon, 0, 0, w, h, 0, 0, w * scaleMultiplier * window.devicePixelRatio, h * scaleMultiplier * window.devicePixelRatio);
+        };
+        if (!icon.complete) {
+            icon.addEventListener('load', draw, { once: true });
+        } else {
+            draw();
         }
         if (Menu.openMenu) {
             Menu.openMenu!.parentNode!.removeChild(Menu.openMenu!);

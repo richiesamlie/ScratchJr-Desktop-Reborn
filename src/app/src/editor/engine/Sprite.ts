@@ -11,6 +11,16 @@ import { enginePorts } from './ports';
 import { getModelRefAs, setModelRef } from '../modelRegistry';
 import BlockSpecs from '../blocks/BlockSpecs';
 import { EMOTE_ANIMATIONS, getEmoteStageIconPath, normalizeEmote } from '../blocks/Emotes';
+import {
+    CRAYON_COLORS,
+    RAINBOW_DEG_PER_PX,
+    RAINBOW_DOT_STEP_DEG,
+    type CrayonMode,
+    getCrayonStrokeWidth,
+    getRainbowCssColor,
+    isDrawableCrayonMode,
+    normalizeCrayonMode,
+} from '../blocks/Crayons';
 import PlatformBridge from '../../platform/PlatformBridge';
 import IO from '../../platform/IO';
 import MediaLib from '../../platform/MediaLib';
@@ -71,6 +81,8 @@ export default class Sprite {
     homeflip!: boolean;
     colorEffect: number = 0;
     fadeEffect: number = 0;
+    trailMode: CrayonMode = 'Off';
+    trailHue: number = 0;
     str!: string;
     fontsize!: number;
     fontFamily?: string;
@@ -214,7 +226,7 @@ export default class Sprite {
         this.cy = Math.floor(h / 2);
         this.w = w;
         this.h = h;
-        this.setPos(this.xcoor, this.ycoor);
+        this.setPos(this.xcoor, this.ycoor, false);
         this.doRender(whenDone);
     }
 
@@ -366,7 +378,7 @@ export default class Sprite {
 
     goHome () {
         this.closeBalloon();
-        this.setPos(this.homex, this.homey);
+        this.setPos(this.homex, this.homey, false);
         this.scale = this.homescale;
         this.shown = this.homeshown;
         this.flip = this.homeflip;
@@ -517,6 +529,13 @@ export default class Sprite {
                 // Ignore draw error
             }
         }
+        if (page && page.hasTrails && page.trailCanvas) {
+            try {
+                ctx.drawImage(page.trailCanvas, 0, 0, page.trailCanvas.width, page.trailCanvas.height, 0, 0, 480, 360);
+            } catch (_) {
+                // Ignore trail draw error
+            }
+        }
 
         if (page && page.div) {
             for (var i = 0; i < page.div.childElementCount; i++) {
@@ -623,7 +642,61 @@ export default class Sprite {
         this.render();
     }
 
-    setPos (dx: number, dy: number) {
+    isTrailActive (): boolean {
+        return this.type === 'sprite' && isDrawableCrayonMode(this.trailMode);
+    }
+
+    getTrailWidth (): number {
+        return getCrayonStrokeWidth(this.scale, this.defaultScale);
+    }
+
+    resolveTrailColor (distancePx: number): string {
+        if (this.trailMode === 'Rainbow') {
+            this.trailHue = (this.trailHue + distancePx * RAINBOW_DEG_PER_PX) % 360;
+            return getRainbowCssColor(this.trailHue);
+        }
+        return CRAYON_COLORS[this.trailMode as keyof typeof CRAYON_COLORS] || CRAYON_COLORS.Red;
+    }
+
+    stampTrailDot () {
+        if (!this.isTrailActive() || !this.page || !Number.isFinite(this.xcoor) || !Number.isFinite(this.ycoor)) {
+            return;
+        }
+        let color: string;
+        if (this.trailMode === 'Rainbow') {
+            color = getRainbowCssColor(this.trailHue);
+            this.trailHue = (this.trailHue + RAINBOW_DOT_STEP_DEG) % 360;
+        } else {
+            color = CRAYON_COLORS[this.trailMode as keyof typeof CRAYON_COLORS] || CRAYON_COLORS.Red;
+        }
+        this.page.drawTrailDot(this.xcoor, this.ycoor, color, this.getTrailWidth());
+    }
+
+    setTrailMode (value: unknown) {
+        const mode = normalizeCrayonMode(value);
+        if (mode === 'Clear') {
+            this.trailMode = 'Off';
+            if (this.page && typeof this.page.clearTrails === 'function') {
+                this.page.clearTrails();
+            }
+            return;
+        }
+        if (mode === 'Off') {
+            this.trailMode = 'Off';
+            return;
+        }
+        this.trailMode = mode;
+        this.stampTrailDot();
+    }
+
+    resetTrail () {
+        this.trailMode = 'Off';
+        this.trailHue = 0;
+    }
+
+    setPos (dx: number, dy: number, drawTrail = true) {
+        const prevX = this.xcoor;
+        const prevY = this.ycoor;
         this.dirx = ((dx - this.xcoor) == 0) ? 1 : (dx - this.xcoor) / Math.abs(dx - this.xcoor);
         this.diry = ((dy - this.ycoor) == 0) ? 1 : (dy - this.ycoor) / Math.abs(dy - this.ycoor);
         this.xcoor = dx;
@@ -636,6 +709,22 @@ export default class Sprite {
             top: '0px'
         });
         this.updateBubble();
+        if (drawTrail && this.isTrailActive() && this.page && Number.isFinite(prevX) && Number.isFinite(prevY)) {
+            const rawDeltaX = dx - prevX;
+            const rawDeltaY = dy - prevY;
+            const dist = Math.hypot(rawDeltaX, rawDeltaY);
+            const wrapped = (this.xcoor !== dx) || (this.ycoor !== dy);
+            if (dist > 0) {
+                if (!wrapped) {
+                    this.page.drawTrailSegment(prevX, prevY, this.xcoor, this.ycoor, this.resolveTrailColor(dist), this.getTrailWidth());
+                } else if (Math.abs(rawDeltaX) <= 120 && Math.abs(rawDeltaY) <= 120) {
+                    const color = this.resolveTrailColor(dist);
+                    const width = this.getTrailWidth();
+                    this.page.drawTrailSegment(prevX, prevY, dx, dy, color, width);
+                    this.page.drawTrailSegment(this.xcoor - rawDeltaX, this.ycoor - rawDeltaY, this.xcoor, this.ycoor, color, width);
+                }
+            }
+        }
     }
 
     wrap () {

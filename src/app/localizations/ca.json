@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Traç de llapis de color",
+    "BLOCKS_CRAYON_DESCRIPTION": "Dibuixa un traç de colors darrere del personatge mentre es mou. Tria un color, arc de Sant Martí, aixeca el llapis o esborra la pàgina.",
+    "BLOCK_DESC_CRAYON": "LLAPIS DE COLOR"
 }

@@ -424,5 +424,8 @@
     "BLOCK_DESC_FADE": "FADE",
     "BLOCKS_EMOTE": "Show Feeling",
     "BLOCKS_EMOTE_DESCRIPTION": "Shows a picture bubble above the character with a playful reaction—no typing needed.",
-    "BLOCK_DESC_EMOTE": "SHOW FEELING"
+    "BLOCK_DESC_EMOTE": "SHOW FEELING",
+    "BLOCKS_CRAYON": "Crayon Trail",
+    "BLOCKS_CRAYON_DESCRIPTION": "Draws a colorful trail behind the character as it moves. Pick a color, rainbow, lift the crayon off, or erase the page.",
+    "BLOCK_DESC_CRAYON": "CRAYON"
 }

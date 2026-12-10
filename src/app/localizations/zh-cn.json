@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "蜡笔轨迹",
+    "BLOCKS_CRAYON_DESCRIPTION": "角色移动时在身后画出彩色轨迹。可选择颜色、彩虹、抬起蜡笔或清空画布。",
+    "BLOCK_DESC_CRAYON": "蜡笔"
 }

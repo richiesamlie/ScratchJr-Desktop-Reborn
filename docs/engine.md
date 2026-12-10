@@ -62,6 +62,7 @@ Scripts are block chains. When the green flag (or a touch/bump/color/message tri
 | `randompos` | Motion | Picks a random grid target `(0..19, 0..14)` and glides smoothly at the sprite's speed |
 | `color` | Looks | Shifts sprite hue by `arg * 36deg` via CSS `hue-rotate(...)` filter |
 | `emote` | Looks | Displays a white picture bubble with one of 9 storytelling SVGs and matching character/icon CSS micro-animations (silent, ~1.8s beat, ~0.9s idle live preview on pick) |
+| `crayon` | Looks | Draws a color/rainbow trail behind the character as it moves, scaling width with Grow/Shrink, with Off and Clear-page tiles; composited into `ontouchcolor` and stage PNG export |
 | `fade` | Looks | Adjusts sprite ghosting (`-10..10`), clamped to a minimum 20% opacity so sprites stay interactive |
 | `waitrandom` | Flow | Waits a random tick count in `[0, arg]` tenths of a second |
 | `randompage` | End | Switches to a random page $p \neq \text{currentPage}$ when project has $>1$ page |

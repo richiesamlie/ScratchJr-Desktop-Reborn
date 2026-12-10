@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "รอยสีเทียน",
+    "BLOCKS_CRAYON_DESCRIPTION": "วาดเส้นสีสันสดใสตามหลังตัวละครขณะเคลื่อนที่ เลือกสี สีรุ้ง ยกสีเทียนขึ้น หรือลบทั้งหน้าได้",
+    "BLOCK_DESC_CRAYON": "สีเทียน"
 }

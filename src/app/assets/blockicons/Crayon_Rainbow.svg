@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="76px" height="66px" viewBox="0 0 76 66">
+  <path d="M13,48 C21,42 29,55 37,48 C43,43 49,47 55,45" fill="none" stroke="#AB55A1" stroke-width="8" stroke-linecap="round"/>
+  <path d="M13,48 C17,45 21,45 25,48" fill="none" stroke="#FF2A3B" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M25,48 C28,51 31,51 35,49" fill="none" stroke="#FFD600" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M35,49 C39,46 42,45 45,46" fill="none" stroke="#28C745" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M45,46 C49,47 52,46 55,45" fill="none" stroke="#246BFF" stroke-width="4.5" stroke-linecap="round"/>
+  <g transform="translate(38,29) rotate(-38)">
+    <path d="M-21,-8 L11,-8 L23,0 L11,8 L-21,8 Z" fill="#AB55A1" stroke="#AB55A1" stroke-width="4" stroke-linejoin="round"/>
+    <rect x="-20" y="-7.5" width="5.5" height="15" fill="#FF2A3B"/>
+    <rect x="-14.5" y="-7.5" width="5" height="15" fill="#FF8A00"/>
+    <rect x="-9.5" y="-7.5" width="5" height="15" fill="#FFD600"/>
+    <rect x="-4.5" y="-7.5" width="5" height="15" fill="#28C745"/>
+    <rect x="0.5" y="-7.5" width="5" height="15" fill="#246BFF"/>
+    <rect x="5.5" y="-7.5" width="4.5" height="15" fill="#9B4DFF"/>
+    <rect x="-20" y="-7.5" width="30" height="15" rx="2" fill="none" stroke="#3D1A54" stroke-width="1.6"/>
+    <polygon points="10,-7 22,0 10,7" fill="#9B4DFF" stroke="#3D1A54" stroke-width="1.6" stroke-linejoin="round"/>
+    <line x1="-15" y1="-3.2" x2="5" y2="-3.2" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+  </g>
+</svg>

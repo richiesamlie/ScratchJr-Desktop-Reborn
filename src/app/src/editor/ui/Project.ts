@@ -635,7 +635,7 @@ export default class Project {
 
     static encodeStrip (b: Block | null) {
         var res: EncodedStrip = [];
-        var hasargs = ['playsnd', 'gotopage', 'playusersnd', 'setcolor', 'onmessage', 'message', 'setspeed', 'emote'];
+        var hasargs = ['playsnd', 'gotopage', 'playusersnd', 'setcolor', 'onmessage', 'message', 'setspeed', 'emote', 'crayon'];
         var loops = ['repeat'];
         var carets = ['caretcmd', 'caretend', 'caretstart'];
         while (b != null) {

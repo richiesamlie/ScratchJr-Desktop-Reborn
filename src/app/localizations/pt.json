@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Traço de giz",
+    "BLOCKS_CRAYON_DESCRIPTION": "Desenha um rastro colorido atrás do personagem enquanto ele se move. Escolha uma cor, arco-íris, desligar o giz ou apagar a página.",
+    "BLOCK_DESC_CRAYON": "GIZ DE CERA"
 }

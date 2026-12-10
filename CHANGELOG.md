@@ -3,6 +3,31 @@
 All notable changes to **ScratchJr Reborn**. The repo is developed on
 `master`; releases are tagged `vX.Y.Z` and built by CI.
 
+## [v2.18.0] - 2026-12-10
+
+**Minor Release: Pre-Reader Crayon / Draw Trail Block, 9 Custom Vector Icons, Grow/Shrink Stroke Scaling, `ontouchcolor` & PNG Export Integration, and Async Icon Load Clobbering Fix.**
+
+### Features
+- **Pre-Reader Crayon / Draw Trail `crayon` Block (`src/app/src/editor/blocks/Crayons.ts`, `BlockSpecs.ts`, `Menu.ts`, `Page.ts`, `Sprite.ts`, `Prims.ts`, `Stage.ts`, `Project.ts`, `Scripts.ts`)**:
+  - Added the Pink Looks `crayon` block after `fade` with a zero-keyboard 3×3 visual picker (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Rainbow`, `Off`, `Clear`), keeping the 6-category palette bar uncluttered.
+  - Added 9 custom ScratchJr-style flat-vector SVG block icons (`src/app/assets/blockicons/Crayon_*.svg`).
+  - Rendered crisp 2× HiDPI (`960×720`) rounded trails on a dedicated non-interactive `Page.trailCanvas` layer directly beneath sprites, with stroke width scaling dynamically with `Grow`/`Shrink` (`3px`–`14px`, `6px` default), smooth distance-based rainbow hue cycling, immediate starting-dot feedback, hidden-sprite ("invisible artist") support, clean stage edge-wrap splitting, `Home` teleport preservation, automatic page wipe + crayon reset on `Green Flag` / `Reset` / page switch, and full compositing into `ontouchcolor` and Stage PNG export.
+  - Added native 12-language localization (`en`, `ca`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pt`, `sv`, `th`, `zh-cn`), in-app Blocks Guide entry (`src/app/inapp/blocks.html`, `src/app/src/entry/inapp.ts`), engine docs (`docs/engine.md`), and unit test suite (`tests/unit/crayon-block.test.js`).
+
+### How to Use Crayon Trail
+1. **Add the block**: Open the **Pink Looks** category tab and drag the **Crayon Trail** block (far right, defaults to Red) into your script.
+2. **Pick a mode**: Tap the yellow dropdown arrow on the block to open the 3×3 visual picker:
+   - **Solid Colors** (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`): Draws a bright rounded trail calibrated for `Start on Touching Color`.
+   - **Rainbow**: Smoothly cycles through rainbow hues as the character moves (and cycles hue on each standalone dot).
+   - **Crayon Off (`⊘`)**: Lifts the crayon so the character can move without leaving a line while keeping existing artwork on stage.
+   - **Eraser (`Clear`)**: Wipes all drawings on the current page and lifts the character's crayon Off.
+3. **Draw & erase with scripts**: Snap movement blocks after Crayon—for example, `[Green Flag] → [Rainbow Crayon] → [Right 8] [Up 6] [Left 8] [Down 6]` draws a rainbow rectangle, and `[On Tap] → [Eraser]` lets you tap the character to clear the page.
+4. **Creative combinations**: Pair with **Grow / Shrink** for jumbo-crayon or fine-pencil line widths, **Hide** for an invisible artist, **Start on Touching Color** for draw-your-own-maze or obstacle games, and **Home** to teleport back without leaving a slash across the stage (**Green Flag** and **Reset** clear the page for a fresh run).
+
+### Bug Fixes
+- **Shared Block Icon Async `onload` Clobbering Fix (`src/app/src/editor/blocks/BlockArg.ts`, `Menu.ts`)**:
+  - Switched single-property `onload = ...` assignments on cached `BlockSpecs.getImageFrom(...)` images in `BlockArg.drawChoice`, `BlockArg.closePictureMenu`, and `Menu.addImageToDropDown` to `addEventListener('load', ..., { once: true })` with `naturalWidth || width || 76` fallback dimensions, preventing concurrent blocks and dropdown menus from overwriting each other's load callbacks and leaving blank block faces.
+
 ## [v2.17.0] - 2026-12-02
 
 **Minor Release: Pre-Reader Expressive Storytelling `emote` Block, Custom Vector Emote Art, Character Micro-Reactions, and Touch Picker Support.**

@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Traccia pastello",
+    "BLOCKS_CRAYON_DESCRIPTION": "Disegna una scia colorata dietro al personaggio mentre si muove. Scegli un colore, arcobaleno, spegni il pastello o cancella la pagina.",
+    "BLOCK_DESC_CRAYON": "PASTELLO"
 }

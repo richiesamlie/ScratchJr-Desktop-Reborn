@@ -421,5 +421,8 @@
     "THEME_LIGHT": "☀️ Light",
     "THEME_DARK": "🌙 Dark",
     "THEME_CLASSIC": "🎨 Classic",
-    "FONT_FAMILY": "Font"
+    "FONT_FAMILY": "Font",
+    "BLOCKS_CRAYON": "Tracé au crayon",
+    "BLOCKS_CRAYON_DESCRIPTION": "Trace une ligne colorée derrière le personnage lorsqu'il se déplace. Choisis une couleur, arc-en-ciel, lever le crayon ou effacer la page.",
+    "BLOCK_DESC_CRAYON": "CRAYON"
 }
