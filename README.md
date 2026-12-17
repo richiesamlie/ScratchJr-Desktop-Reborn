@@ -10,6 +10,7 @@
 [![CI](https://github.com/richiesamlie/ScratchJr-Desktop-Reborn/actions/workflows/ci.yml/badge.svg)](https://github.com/richiesamlie/ScratchJr-Desktop-Reborn/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-green.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-orange.svg)]()
+[![Sponsor](https://img.shields.io/badge/sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/richiesamlie)
 
 ---
 
@@ -66,6 +67,12 @@ npm run package:tauri      # Package Tauri artifacts + SHA256SUMS to out/tauri-w
 - **[School & Fleet Deployment](docs/SCHOOL-DEPLOYMENT.md)** — Silent MSI install flags, Intune, and GPO guides
 - **[Release Runbook](docs/RELEASE.md)** — Lockstep versioning and packaging checklist
 - **[GitHub Wiki](https://github.com/richiesamlie/ScratchJr-Desktop-Reborn/wiki)** — Detailed guides, IPC inventory, and changelog
+
+---
+
+## 💖 Sponsor
+
+If ScratchJr Reborn is useful for your classroom, family, or learners, you can support ongoing maintenance and cross-platform builds via **[GitHub Sponsors](https://github.com/sponsors/richiesamlie)**.
 
 ---
 
