@@ -3,6 +3,31 @@
 All notable changes to **ScratchJr Reborn**. The repo is developed on
 `master`; releases are tagged `vX.Y.Z` and built by CI.
 
+## [v2.19.0] - 2026-12-31
+
+**Minor Release: Pre-Reader Rainbow Xylophone (`playnote`) Block, Playable Glissando Mini-Xylophone Popover, Polyphonic Web Audio Synth, Green Sound Palette Overflow Fix, and Blocks Guide Bugfix.**
+
+### Features
+- **Pre-Reader Rainbow Xylophone / Play Note `playnote` Block (`src/app/src/editor/blocks/Notes.ts`, `src/app/src/utils/XylophoneSynth.ts`, `BlockSpecs.ts`, `Menu.ts`, `BlockArg.ts`, `Palette.ts`, `Prims.ts`, `Sprite.ts`, `Stage.ts`, `ScratchJr.ts`, `Scripts.ts`, `editor.css`)**:
+  - Added the Green Sound `playnote` block leftmost before `Pop` with an 8-note C-major octave (`C4`–`C5`) using 8 distinct rainbow colors (Red, Orange, Yellow, Green, Cyan, Blue, Purple, Pink) and a double-note + star marker on high `C5`.
+  - Added 8 custom sanitizer-clean flat-vector SVG block icons (`src/app/assets/blockicons/Note_C4.svg`–`Note_C5.svg`) pairing color-matched notes with a graduated vertical pitch/bar-height cue inside a crisp white sticker outline for high contrast and color-vision accessibility.
+  - Added a playable horizontal 8-bar rainbow xylophone popover (`.menustyle.green.xylo-menu`) with graduated bars on a wooden rail, zero letter labels, **glissando swipe** across bars, live character bop + floating `♪` preview when idle, single-undo batching on close, tap-outside / `Escape` / double-tap-same-bar close behavior, and instant `C4` chime discovery when tapping `playnote` in the palette.
+  - Added a pure Web Audio polyphonic toy-xylophone / marimba synthesizer (`XylophoneSynth.ts`) routed through a master `DynamicsCompressorNode` limiter so simultaneous multi-sprite chords never clip, with graceful no-op fallback when `AudioContext` is absent and smooth ~30ms fade-out on Stop / Reset / Page Switch / Editor Exit.
+  - Scaled one-beat duration with `setspeed` (`Slow`: 24 ticks / ~0.77s, `Medium`: 12 ticks / ~0.38s, `Fast`: 6 ticks / ~0.19s) with natural ring-out into the next block.
+  - Rendered transient non-interactive floating rainbow `♪` particles (`.note-float-particle`) on `page.div` — completely independent of `Sprite.balloon` so `say`/`emote` bubbles and `ontouchcolor` are never disturbed — plus a gentle rhythmic bounce (`.note-sprite-bop`) on `sprite.img` (`prefers-reduced-motion` compliant). Hidden sprites still play audio without emitting floating notes for invisible background music.
+  - Added native 12-language localization (`en`, `ca`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pt`, `sv`, `th`, `zh-cn`), engine docs (`docs/engine.md`), in-app Blocks Guide entry (`src/app/inapp/blocks.html`, `src/app/src/entry/inapp.ts`), and unit test suite (`tests/unit/playnote-block.test.js`).
+
+### How to Use Rainbow Xylophone
+1. **Add the block**: Open the **Green Sound** category tab and tap or drag the **Play Note** block (far left, defaults to red low C).
+2. **Jam & pick a note**: Tap the yellow dropdown arrow on the block to open the horizontal 8-bar rainbow xylophone. Tap any bar or **swipe across the bars** for a glissando—your character bounces and sends up a matching floating `♪` while the bar plays live. Tap outside, press `Escape`, or tap the active bar again to close.
+3. **Compose melodies**: Chain **Play Note** blocks together and use **Set Speed** (`Slow`, `Medium`, `Fast`) to change the tempo! Use **Hide** on a character to play invisible background music while other characters act out your story.
+
+### Bug Fixes
+- **Green Sound Palette Overflow & Sound Library Mic Decoupling (`src/app/src/editor/ui/Palette.ts`)**:
+  - Applied adaptive `fitRatio` spacing across `playnote`, sprite sounds, Record, and Add Sound slots so up to 6 sprite sounds fit cleanly without clipping, and decoupled `#addsoundslot` from `Record.available` so the Sound Library stays accessible on devices without microphone access.
+- **In-App Blocks Guide Missing `Color`/`Fade` Crash & Duplicate IDs (`src/app/inapp/blocks.html`, `src/app/src/entry/inapp.ts`)**:
+  - Added the missing `BLOCKS_COLOR` and `BLOCKS_FADE` entries in the Purple Looks table so `inappBlocksGuide()` no longer throws a `TypeError` before populating Sound/Control/End descriptions, removed duplicate `BLOCKS_RANDOM_PAGE` IDs from the Red End table, and added null-safe DOM guards.
+
 ## [v2.18.0] - 2026-12-10
 
 **Minor Release: Pre-Reader Crayon / Draw Trail Block, 9 Custom Vector Icons, Grow/Shrink Stroke Scaling, `ontouchcolor` & PNG Export Integration, and Async Icon Load Clobbering Fix.**

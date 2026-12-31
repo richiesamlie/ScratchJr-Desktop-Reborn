@@ -1,6 +1,6 @@
 # Editor Engine Architecture
 
-How the ScratchJr Reborn editor (`v2.15.0`) works under the hood — the modular decoupling seams, the module graph, the runtime execution model, and the UI coordination. Read this before touching editor logic.
+How the ScratchJr Reborn editor (`v2.19.0`) works under the hood — the modular decoupling seams, the module graph, the runtime execution model, and the UI coordination. Read this before touching editor logic.
 
 ## Decoupling seams (read this first)
 
@@ -22,10 +22,10 @@ ScratchJr (static orchestrator: story state, autosave, focus, statics;
   │                       └── Block / BlockArg — visual blocks, .next/.prev/.inside chains
   ├── Runtime        — thread scheduler (setInterval-driven state machine)
   │     └── Thread   — per-running-script execution state (thisblock, waitTimer, stack…)
-  │           └── Prims — the primitives (Home, Say, Emote, Move, FlipX, RandomPos, Color, Fade…)
+  │           └── Prims — the primitives (Home, Say, Emote, Crayon, PlayNote, Move, FlipX, RandomPos, Color, Fade…)
   ├── Thumbs         — sprite strip + storyboard page strip UI, thumbnails, drag math
   ├── Palette / ScriptsPane / UI — block palette (comfortRatio spacing), script editing, chrome
-  ├── SoundPicker / SoundLib — curated 16-sound modal picker & custom audio import
+  ├── SoundPicker / SoundLib / XylophoneSynth — curated 16-sound modal picker, custom audio import & Web Audio polyphonic synth
   ├── Undo           — snapshot-based undo (Project.getUndo + action)
   ├── Library        — character/background picker (media.json-backed)
   └── Events         — global pointer/touch/mouse drag & gesture normalization
@@ -64,6 +64,7 @@ Scripts are block chains. When the green flag (or a touch/bump/color/message tri
 | `emote` | Looks | Displays a white picture bubble with one of 9 storytelling SVGs and matching character/icon CSS micro-animations (silent, ~1.8s beat, ~0.9s idle live preview on pick) |
 | `crayon` | Looks | Draws a color/rainbow trail behind the character as it moves, scaling width with Grow/Shrink, with Off and Clear-page tiles; composited into `ontouchcolor` and stage PNG export |
 | `fade` | Looks | Adjusts sprite ghosting (`-10..10`), clamped to a minimum 20% opacity so sprites stay interactive |
+| `playnote` | Sound | Plays one of 8 rainbow xylophone notes (`C4`–`C5`) via Web Audio `XylophoneSynth` (polyphonic with master compressor/limiter), scaling beat duration with `setspeed`, emitting a non-clobbering floating rainbow `♪` and rhythmic character bop on visible sprites, with a playable glissando mini-xylophone popover |
 | `waitrandom` | Flow | Waits a random tick count in `[0, arg]` tenths of a second |
 | `randompage` | End | Switches to a random page $p \neq \text{currentPage}$ when project has $>1$ page |
 

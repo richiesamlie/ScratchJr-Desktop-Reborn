@@ -427,5 +427,8 @@
     "BLOCK_DESC_EMOTE": "SHOW FEELING",
     "BLOCKS_CRAYON": "Crayon Trail",
     "BLOCKS_CRAYON_DESCRIPTION": "Draws a colorful trail behind the character as it moves. Pick a color, rainbow, lift the crayon off, or erase the page.",
-    "BLOCK_DESC_CRAYON": "CRAYON"
+    "BLOCK_DESC_CRAYON": "CRAYON",
+    "BLOCKS_PLAY_NOTE": "Play Note",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Plays a musical note on the rainbow xylophone. Tap the bars to pick a note and change speed to play slower or faster.",
+    "BLOCK_DESC_PLAY_NOTE": "PLAY NOTE"
 }

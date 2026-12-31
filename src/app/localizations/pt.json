@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "Traço de giz",
     "BLOCKS_CRAYON_DESCRIPTION": "Desenha um rastro colorido atrás do personagem enquanto ele se move. Escolha uma cor, arco-íris, desligar o giz ou apagar a página.",
-    "BLOCK_DESC_CRAYON": "GIZ DE CERA"
+    "BLOCK_DESC_CRAYON": "GIZ DE CERA",
+    "BLOCKS_PLAY_NOTE": "Tocar nota",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Toca uma nota musical no xilofone arco-íris. Toque nas barras para escolher uma nota e mude a velocidade para tocar mais devagar ou mais rápido.",
+    "BLOCK_DESC_PLAY_NOTE": "TOCAR NOTA"
 }

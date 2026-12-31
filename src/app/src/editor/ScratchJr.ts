@@ -7,6 +7,7 @@ import { getModelRefAs, hasModelRef } from './modelRegistry';
 import type BlockArg from './blocks/BlockArg';
 import type Block from './blocks/Block';
 import ScratchAudio from '../utils/ScratchAudio';
+import XylophoneSynth from '../utils/XylophoneSynth';
 import { enginePorts } from './engine/ports';
 import Prims from './engine/Prims';
 import Undo from './ui/Undo';
@@ -474,13 +475,19 @@ export default class ScratchJr {
     }
 
     static stopStrips () {
-        runtime.stopThreads();
+        if (runtime) {
+            runtime.stopThreads();
+        }
+        XylophoneSynth.stopAll();
         if (stage && stage.currentPage) {
             if (stage.currentPage.div) {
                 for (let i = 0; i < stage.currentPage.div.childElementCount; i++) {
                     const spr = getModelRefAs<Sprite>(stage.currentPage.div.childNodes[i] as HTMLElement, 'sprite');
                     if (spr) {
                         spr.closeBalloon();
+                        if (typeof spr.clearNoteEffects === 'function') {
+                            spr.clearNoteEffects();
+                        }
                     }
                 }
             }

@@ -1,13 +1,15 @@
 import { enginePorts } from '../engine/ports';
 import { setModelRef, getModelRefAs } from '../modelRegistry';
 import BlockSpecs from './BlockSpecs';
-import Menu from './Menu';
+import Menu, { type DropDownCallback } from './Menu';
+import { normalizeNote } from './Notes';
 
 import {setCanvasSize, setProps, writeText, scaleMultiplier,
     newHTML, newDiv, newCanvas, getStringSize,
     newP, globalx, globaly, dprCenterTransform} from '../../utils/lib';
 import Localization from '../../utils/Localization';
 import ScratchAudio from '../../utils/ScratchAudio';
+import XylophoneSynth from '../../utils/XylophoneSynth';
 import type Block from './Block';
 import type Sprite from '../engine/Sprite';
 import type Scripts from '../ui/Scripts';
@@ -355,7 +357,7 @@ export default class BlockArg {
         return list[0];
     }
 
-    addImageMenu (fcn: (e: MouseEvent, mu: HTMLElement, b: HTMLElement, c: string) => void) {
+    addImageMenu (fcn: DropDownCallback) {
         this.drawChoice(this.daddy.blockicon);
         this.button = this.addPressButton();
         if (!this.daddy.inpalette) {
@@ -429,7 +431,7 @@ export default class BlockArg {
         return field;
     }
 
-    pressDropDown (e: MouseEvent & { touches?: TouchList }, fcn: (e: MouseEvent, mu: HTMLElement, b: HTMLElement, c: string) => void) {
+    pressDropDown (e: MouseEvent & { touches?: TouchList }, fcn: DropDownCallback) {
         if (('isPrimary' in e && !(e as PointerEvent).isPrimary) || (e.touches && e.touches.length > 1)) {
             return;
         }
@@ -445,7 +447,7 @@ export default class BlockArg {
         Menu.openDropDown(this.daddy.div, fcn);
     }
 
-    closePictureMenu (e: MouseEvent, mu: HTMLElement, b: HTMLElement, c: string) {
+    closePictureMenu (e: MouseEvent | PointerEvent, mu: HTMLElement, b: HTMLElement, c: string, opts?: { keepOpen?: boolean }) {
         e.preventDefault();
         const block = getModelRefAs<Block>(b, 'block')!;
         var value = block.arg.argValue;
@@ -455,6 +457,56 @@ export default class BlockArg {
             }
             Menu.openMenu = null;
             BlockArg.pickStageColor(block, value);
+            return;
+        }
+        if (block.blocktype === 'playnote') {
+            const noteId = normalizeNote(c.substring(c.indexOf('_') + 1, c.length));
+            const iconName = 'Note_' + noteId;
+            block.arg.argValue = noteId;
+            block.arg.icon = iconName;
+            const ctx = block.blockicon.getContext('2d')!;
+            const bel = b as HTMLElement & { icon?: HTMLImageElement };
+            bel.icon = BlockSpecs.getImageFrom('assets/blockicons/' + iconName, 'svg');
+            const icon = bel.icon as HTMLImageElement;
+            ctx.clearRect(0, 0, block.blockicon.width || 85 * scaleMultiplier * window.devicePixelRatio, block.blockicon.height || 66 * scaleMultiplier * window.devicePixelRatio);
+            const draw = () => {
+                const w = icon.naturalWidth || icon.width || 76;
+                const h = icon.naturalHeight || icon.height || 66;
+                ctx.drawImage(icon, 0, 0, w, h, 0, 0, w * scaleMultiplier * window.devicePixelRatio, h * scaleMultiplier * window.devicePixelRatio);
+            };
+            if (!icon.complete) {
+                icon.addEventListener('load', draw, { once: true });
+            } else {
+                draw();
+            }
+            if (!opts?.keepOpen) {
+                XylophoneSynth.playNote(noteId);
+                Menu.closeMyOpenMenu();
+                if (block.arg.argValue !== value) {
+                    try {
+                        const spr = getModelRefAs<Scripts>(b.parentNode as HTMLElement, 'scripts')!.spr;
+                        const action = {
+                            action: 'scripts',
+                            where: (getModelRefAs<Page>(spr.div.parentNode as HTMLElement, 'page')!).id,
+                            who: spr.id
+                        };
+                        enginePorts().undoRecord(action);
+                        enginePorts().storyStart('BlockArg.prototype.closePictureMenu');
+                    } catch (_) {
+                        // Ignore in isolated harnesses where engine ports are not installed
+                    }
+                }
+            }
+            try {
+                const rt = enginePorts().getRuntime();
+                const parentScripts = b.parentNode ? getModelRefAs<Scripts>(b.parentNode as HTMLElement, 'scripts') : undefined;
+                const sprTarget = parentScripts?.spr;
+                if (sprTarget && !enginePorts().isUserStart() && (!rt || typeof rt.inactive !== 'function' || rt.inactive())) {
+                    sprTarget.previewNote(noteId);
+                }
+            } catch (_) {
+                // Ignore in isolated harnesses where engine ports are not installed
+            }
             return;
         }
         block.arg.argValue = c.substring(c.indexOf('_') + 1, c.length);

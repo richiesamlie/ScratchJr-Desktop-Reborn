@@ -156,18 +156,31 @@ export function inappBlocksGuide () {
         BLOCKS_EMOTE: 'Show Feeling',
         BLOCKS_EMOTE_DESCRIPTION: 'Shows a picture bubble above the character with a playful reaction—no typing needed.',
         BLOCKS_CRAYON: 'Crayon Trail',
-        BLOCKS_CRAYON_DESCRIPTION: 'Draws a colorful trail behind the character as it moves. Pick a color, rainbow, lift the crayon off, or erase the page.'
+        BLOCKS_CRAYON_DESCRIPTION: 'Draws a colorful trail behind the character as it moves. Pick a color, rainbow, lift the crayon off, or erase the page.',
+        BLOCKS_PLAY_NOTE: 'Play Note',
+        BLOCKS_PLAY_NOTE_DESCRIPTION: 'Plays a musical note on the rainbow xylophone. Tap the bars to pick a note and change speed to play slower or faster.'
     };
     for (const [key, fallback] of Object.entries(reborn)) {
-        gn(key)!.textContent = Localization.localizeWithFallback(key, fallback);
+        const el = gn(key);
+        if (el) {
+            el.textContent = Localization.localizeWithFallback(key, fallback);
+        }
     }
     // Localized category names
-    gn('yellow-block-category-header')!.textContent = Localization.localize('BLOCKS_TRIGGERING_BLOCKS');
-    gn('blue-block-category-header')!.textContent = Localization.localize('BLOCKS_MOTION_BLOCKS');
-    gn('purple-block-category-header')!.textContent = Localization.localize('BLOCKS_LOOKS_BLOCKS');
-    gn('green-block-category-header')!.textContent = Localization.localize('BLOCKS_SOUND_BLOCKS');
-    gn('orange-block-category-header')!.textContent = Localization.localize('BLOCKS_CONTROL_BLOCKS');
-    gn('red-block-category-header')!.textContent = Localization.localize('BLOCKS_END_BLOCKS');
+    const categoryHeaders: Array<[string, string]> = [
+        ['yellow-block-category-header', 'BLOCKS_TRIGGERING_BLOCKS'],
+        ['blue-block-category-header', 'BLOCKS_MOTION_BLOCKS'],
+        ['purple-block-category-header', 'BLOCKS_LOOKS_BLOCKS'],
+        ['green-block-category-header', 'BLOCKS_SOUND_BLOCKS'],
+        ['orange-block-category-header', 'BLOCKS_CONTROL_BLOCKS'],
+        ['red-block-category-header', 'BLOCKS_END_BLOCKS'],
+    ];
+    for (const [id, key] of categoryHeaders) {
+        const el = gn(id);
+        if (el) {
+            el.textContent = Localization.localize(key);
+        }
+    }
 
     var blockDescriptionKeys = [
         'BLOCKS_GREEN_FLAG',
@@ -229,12 +242,13 @@ export function inappBlocksGuide () {
         'BLOCKS_REPEAT_FOREVER',
         'BLOCKS_REPEAT_FOREVER_DESCRIPTION',
         'BLOCKS_GO_TO_PAGE',
-        'BLOCKS_GO_TO_PAGE_DESCRIPTION',
-        'BLOCKS_RANDOM_PAGE',
-        'BLOCKS_RANDOM_PAGE_DESCRIPTION'
+        'BLOCKS_GO_TO_PAGE_DESCRIPTION'
     ];
 
     for (let i = 0; i < blockDescriptionKeys.length; i++) {
-        gn(blockDescriptionKeys[i])!.textContent = Localization.localize(blockDescriptionKeys[i]);
+        const el = gn(blockDescriptionKeys[i]);
+        if (el) {
+            el.textContent = Localization.localize(blockDescriptionKeys[i]);
+        }
     }
 }

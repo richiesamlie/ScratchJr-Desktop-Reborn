@@ -7,6 +7,7 @@ import Block from '../blocks/Block';
 import BlockArg from '../blocks/BlockArg';
 import BlockSpecs from '../blocks/BlockSpecs';
 import { normalizeCrayonMode } from '../blocks/Crayons';
+import { normalizeNote } from '../blocks/Notes';
 import ScriptsPane from './ScriptsPane';
 import Events from '../../utils/Events';
 import ScratchAudio from '../../utils/ScratchAudio';
@@ -660,6 +661,9 @@ export default class Scripts {
                 break;
             case 'crayon':
                 list[i][1] = normalizeCrayonMode(list[i][1]);
+                break;
+            case 'playnote':
+                list[i][1] = normalizeNote(list[i][1]);
                 break;
             default:
                 break;

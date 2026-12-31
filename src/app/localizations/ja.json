@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "クレヨンのせん",
     "BLOCKS_CRAYON_DESCRIPTION": "キャラクターがうごくうしろにカラフルなせんをかきます。いろ、にじいろ、おしまい、ページをけすをえらべます。",
-    "BLOCK_DESC_CRAYON": "クレヨン"
+    "BLOCK_DESC_CRAYON": "クレヨン",
+    "BLOCKS_PLAY_NOTE": "おとをならす",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "にじのもっきんでおんぷをならします。バーをたたいておとをえらび、はやさをかえてゆっくりやはやくえんそうできます。",
+    "BLOCK_DESC_PLAY_NOTE": "おとをならす"
 }

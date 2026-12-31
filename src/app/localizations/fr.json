@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "Tracé au crayon",
     "BLOCKS_CRAYON_DESCRIPTION": "Trace une ligne colorée derrière le personnage lorsqu'il se déplace. Choisis une couleur, arc-en-ciel, lever le crayon ou effacer la page.",
-    "BLOCK_DESC_CRAYON": "CRAYON"
+    "BLOCK_DESC_CRAYON": "CRAYON",
+    "BLOCKS_PLAY_NOTE": "Jouer une note",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Joue une note de musique sur le xylophone arc-en-ciel. Touche les lames pour choisir une note et change la vitesse pour jouer plus lentement ou plus vite.",
+    "BLOCK_DESC_PLAY_NOTE": "JOUER UNE NOTE"
 }

@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "Trazo de crayón",
     "BLOCKS_CRAYON_DESCRIPTION": "Dibuja un rastro de color detrás del personaje mientras se mueve. Elige un color, arcoíris, levantar el crayón o borrar la página.",
-    "BLOCK_DESC_CRAYON": "CRAYÓN"
+    "BLOCK_DESC_CRAYON": "CRAYÓN",
+    "BLOCKS_PLAY_NOTE": "Tocar nota",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Toca una nota musical en el xilófono arcoíris. Toca las barras para elegir una nota y cambia la velocidad para tocar más lento o más rápido.",
+    "BLOCK_DESC_PLAY_NOTE": "TOCAR NOTA"
 }

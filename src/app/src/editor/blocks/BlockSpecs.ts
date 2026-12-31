@@ -3,6 +3,7 @@ import IO from '../../platform/IO';
 import SoundLib from '../../utils/SoundLib';
 import { DEFAULT_EMOTE, EMOTE_BLOCK_ICONS } from './Emotes';
 import { DEFAULT_CRAYON_MODE, CRAYON_BLOCK_ICONS } from './Crayons';
+import { DEFAULT_NOTE, NOTE_BLOCK_ICONS } from './Notes';
 import type Block from './Block';
 import type Sprite from '../engine/Sprite';
 
@@ -224,7 +225,7 @@ export default class BlockSpecs {
         return [['onflag', 'onclick', 'ontouch', 'ontouchsprite', 'ontouchcolor', 'onmessage', 'message'],
             ['forward', 'back', 'up', 'down', 'right', 'left', 'flipX', 'hop', 'home', 'randompos'],
             ['say', 'emote', 'space', 'grow', 'shrink', 'same', 'space', 'hide', 'show', 'space', 'color', 'fade', 'crayon'],
-            [],
+            ['playnote'],
             ['wait', 'waitrandom', 'stopmine', 'setspeed', 'repeat'],
             ['endstack', 'forever', 'randompage']];
     }
@@ -323,6 +324,8 @@ export default class BlockSpecs {
                 BlockSpecs.limeCmd, 's', 'pop.mp3', BlockSpecs.limeCmdH, null, null, BlockSpecs.cmdS],
             'playusersnd': ['playusersnd', BlockSpecs.getImageFrom('assets/blockicons/Microphone', 'svg'),
                 BlockSpecs.limeCmd, 'r', '1', BlockSpecs.limeCmdH, null, null, BlockSpecs.cmdS],
+            'playnote': ['playnote', NOTE_BLOCK_ICONS,
+                BlockSpecs.limeCmd, 'm', DEFAULT_NOTE, BlockSpecs.limeCmdH, null, null, BlockSpecs.cmdS],
             'endstack': ['endstack', null, BlockSpecs.redEnd, null, null,
                 BlockSpecs.redEndH, null, null, BlockSpecs.endS],
             'forever': ['forever', BlockSpecs.getImageFrom('assets/blockicons/Forever', 'svg'),
@@ -394,6 +397,7 @@ export default class BlockSpecs {
                     : Localization.localize('BLOCK_DESC_PLAY_SOUND_POP')
             }),
             'playusersnd': Localization.localize('BLOCK_DESC_PLAY_RECORDED_SOUND'),
+            'playnote': Localization.localizeWithFallback('BLOCK_DESC_PLAY_NOTE', 'PLAY NOTE'),
             'endstack': Localization.localize('BLOCK_DESC_END'),
             'stopall': Localization.localize('BLOCK_DESC_STOP', {
                 CHARACTER_NAME: s.name ? s.name : ''

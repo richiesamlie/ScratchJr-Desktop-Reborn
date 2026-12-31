@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "รอยสีเทียน",
     "BLOCKS_CRAYON_DESCRIPTION": "วาดเส้นสีสันสดใสตามหลังตัวละครขณะเคลื่อนที่ เลือกสี สีรุ้ง ยกสีเทียนขึ้น หรือลบทั้งหน้าได้",
-    "BLOCK_DESC_CRAYON": "สีเทียน"
+    "BLOCK_DESC_CRAYON": "สีเทียน",
+    "BLOCKS_PLAY_NOTE": "เล่นโน้ต",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "เล่นโน้ตดนตรีบนระนาดสายรุ้ง แตะที่แท่งเสียงเพื่อเลือกโน้ต และเปลี่ยนความเร็วเพื่อเล่นช้าลงหรือเร็วขึ้น",
+    "BLOCK_DESC_PLAY_NOTE": "เล่นโน้ต"
 }

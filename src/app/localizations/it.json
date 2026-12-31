@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "Traccia pastello",
     "BLOCKS_CRAYON_DESCRIPTION": "Disegna una scia colorata dietro al personaggio mentre si muove. Scegli un colore, arcobaleno, spegni il pastello o cancella la pagina.",
-    "BLOCK_DESC_CRAYON": "PASTELLO"
+    "BLOCK_DESC_CRAYON": "PASTELLO",
+    "BLOCKS_PLAY_NOTE": "Suona nota",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Suona una nota musicale sullo xilofono arcobaleno. Tocca le barre per scegliere una nota e cambia velocità per suonare più lento o più veloce.",
+    "BLOCK_DESC_PLAY_NOTE": "SUONA NOTA"
 }

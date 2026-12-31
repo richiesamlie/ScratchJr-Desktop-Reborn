@@ -3,6 +3,7 @@ import { getModelRefAs, setModelRef, hasModelRef } from '../modelRegistry';
 import Rectangle from '../../geom/Rectangle';
 import Events from '../../utils/Events';
 import ScratchAudio from '../../utils/ScratchAudio';
+import XylophoneSynth from '../../utils/XylophoneSynth';
 import Vector from '../../geom/Vector';
 import Page from './Page';
 import type Sprite from './Sprite';
@@ -95,6 +96,7 @@ export default class Stage {
     }
 
     resetPage (obj: Page) {
+        XylophoneSynth.stopAll();
         if (typeof obj.clearTrails === 'function') {
             obj.clearTrails();
         }
@@ -106,6 +108,9 @@ export default class Stage {
             }
             if (spr.type == 'sprite') {
                 spr.resetTrail();
+                if (typeof spr.clearNoteEffects === 'function') {
+                    spr.clearNoteEffects();
+                }
                 spr.goHome();
             }
         }
@@ -160,6 +165,7 @@ export default class Stage {
 
     loadPageThreads () {
         enginePorts().blur();
+        XylophoneSynth.stopAll();
         var page = this.currentPage;
         if (typeof page.clearTrails === 'function') {
             page.clearTrails();
@@ -171,6 +177,9 @@ export default class Stage {
             }
             if (spr.type == 'sprite') {
                 spr.resetTrail();
+                if (typeof spr.clearNoteEffects === 'function') {
+                    spr.clearNoteEffects();
+                }
             }
             spr.goHome();
             var sc = gn(spr.id + '_scripts')!;

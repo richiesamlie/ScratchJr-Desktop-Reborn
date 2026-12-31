@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "Kritspår",
     "BLOCKS_CRAYON_DESCRIPTION": "Ritar ett färgglatt spår bakom figuren när den rör sig. Välj en färg, regnbåge, lyft kritan eller sudda sidan.",
-    "BLOCK_DESC_CRAYON": "KRITA"
+    "BLOCK_DESC_CRAYON": "KRITA",
+    "BLOCKS_PLAY_NOTE": "Spela ton",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Spelar en musikton på regnbågsxylofonen. Tryck på plattorna för att välja ton och ändra hastighet för att spela långsammare eller snabbare.",
+    "BLOCK_DESC_PLAY_NOTE": "SPELA TON"
 }

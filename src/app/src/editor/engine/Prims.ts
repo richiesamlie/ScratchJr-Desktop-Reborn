@@ -1,6 +1,8 @@
 import { enginePorts } from './ports';
 import ScratchAudio from '../../utils/ScratchAudio';
+import XylophoneSynth from '../../utils/XylophoneSynth';
 import type Sound from '../../utils/Sound';
+import { getNoteBeatTicks, normalizeNote } from '../blocks/Notes';
 import { GRID_SIZE } from './stageMetrics';
 import { getModelRefAs } from '../modelRegistry';
 import Vector from '../../geom/Vector';
@@ -64,6 +66,7 @@ export default class Prims {
             hide: Prims.Hide,
             playsnd: Prims.playSound,
             playusersnd: Prims.playSound,
+            playnote: Prims.PlayNote,
             grow: Prims.Grow,
             shrink: Prims.Shrink,
             same: Prims.Same,
@@ -126,6 +129,18 @@ export default class Prims {
             strip.audio = undefined;
         }
         strip.waitTimer = tinterval * 4;
+    }
+    static PlayNote (strip: Thread) {
+        var b = strip.thisblock;
+        var s = strip.spr;
+        var note = normalizeNote(b.getArgValue());
+        XylophoneSynth.playNote(note);
+        if (s.shown !== false) {
+            s.playNoteVisual(note);
+        }
+        strip.waitTimer = getNoteBeatTicks(s.speed);
+        Prims.setTime(strip);
+        strip.thisblock = strip.thisblock.next!;
     }
     static Say (strip: Thread) {
         var b = strip.thisblock;

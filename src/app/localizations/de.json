@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "Buntstiftspur",
     "BLOCKS_CRAYON_DESCRIPTION": "Zeichnet eine bunte Spur hinter der Figur, während sie sich bewegt. Wähle eine Farbe, Regenbogen, Stift aus oder Seite löschen.",
-    "BLOCK_DESC_CRAYON": "BUNTSTIFT"
+    "BLOCK_DESC_CRAYON": "BUNTSTIFT",
+    "BLOCKS_PLAY_NOTE": "Note spielen",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "Spielt eine Musiknote auf dem Regenbogen-Xylophon. Tippe auf die Stäbe, um eine Note zu wählen, und ändere das Tempo, um langsamer oder schneller zu spielen.",
+    "BLOCK_DESC_PLAY_NOTE": "NOTE SPIELEN"
 }

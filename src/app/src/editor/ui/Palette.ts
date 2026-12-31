@@ -5,6 +5,7 @@
 import ScratchJr from '../ScratchJr';
 import Block from '../blocks/Block';
 import BlockSpecs from '../blocks/BlockSpecs';
+import { normalizeNote } from '../blocks/Notes';
 import ScriptsPane from './ScriptsPane';
 import Undo from './Undo';
 import { getModelRefAs, hasModelRef } from '../modelRegistry';
@@ -18,6 +19,7 @@ import type {EncodedStrip} from './Project';
 import Rectangle from '../../geom/Rectangle';
 import DrawPath from '../../utils/DrawPath';
 import ScratchAudio from '../../utils/ScratchAudio';
+import XylophoneSynth from '../../utils/XylophoneSynth';
 import Record from './Record';
 import SoundPicker from './SoundPicker';
 import {frame, gn, localx, newHTML, scaleMultiplier, newDiv,
@@ -171,6 +173,9 @@ export default class Palette {
 
     static showHelp (e: Event | null, b: HTMLElement) {
         var block = getModelRefAs<Block>(b, 'block')!;
+        if (block.blocktype === 'playnote') {
+            XylophoneSynth.playNote(normalizeNote(block.getArgValue()));
+        }
         var help = BlockSpecs.blockDesc(block, ScratchJr.getSprite()) as { [key: string]: string };
         var str = help[block.blocktype];
         if (!str) {
@@ -426,6 +431,10 @@ export default class Palette {
             return;
         }
         var list = (BlockSpecs.palettes[n]).concat();
+        var sprSounds = (n == 3) ? ((ScratchJr.getSprite() as Sprite).sounds || []) : [];
+        var extraSlots = (n == 3)
+            ? (sprSounds.length + (sprSounds.length < 6 ? ((Record.available ? 1 : 0) + 1) : 0))
+            : 0;
         var bpWidth = gn('blockspalette')?.offsetWidth || 0;
         var availWidth = bpWidth > 500
             ? Math.max(380, (pal.offsetWidth || (bpWidth - (498 * scaleMultiplier))) - (28 * scaleMultiplier))
@@ -436,12 +445,14 @@ export default class Palette {
         for (var m = 0; m < list.length; m++) {
             rawSpan += (list[m] == 'space') ? (30 * blockscale) : betweenblocks!;
         }
-        var fitRatio = (rawSpan > availWidth) ? Math.max(0.75, availWidth / rawSpan) : 1;
+        rawSpan += extraSlots * betweenblocks!;
+        var minFitRatio = (n == 3) ? 0.68 : 0.75;
+        var fitRatio = (rawSpan > availWidth) ? Math.max(minFitRatio, availWidth / rawSpan) : 1;
         var comfortRatio = (!isClassic && rawSpan < availWidth)
             ? Math.min(1.16, Math.max(1.0, (availWidth * 0.82) / Math.max(1, rawSpan)))
             : fitRatio;
         var stepBetween = betweenblocks! * comfortRatio;
-        var activeBlockScale = blockscale * Math.max(0.84, fitRatio);
+        var activeBlockScale = blockscale * Math.max(n == 3 ? 0.72 : 0.84, fitRatio);
         var dx = dxStart;
         for (var k = 0; k < list.length; k++) {
             if (list[k] == 'space') {
@@ -453,12 +464,12 @@ export default class Palette {
                 dx += stepBetween;
             }
         }
-        dx += 30;
         if ((n == (BlockSpecs.categories.length - 1)) && (ScratchJr.stage.pages.length > 1)) {
+            dx += 30;
             Palette.addPagesBlocks(dx);
         }
-        if ((n == 3) && ((ScratchJr.getSprite() as Sprite).sounds.length > 0)) {
-            Palette.addSoundsBlocks(dxblocks);
+        if (n == 3) {
+            Palette.addSoundsBlocks(dx, stepBetween, activeBlockScale, activeBlockY);
         }
     }
 
@@ -485,39 +496,44 @@ export default class Palette {
         }
     }
 
-    static addSoundsBlocks (dx: number) {
+    static addSoundsBlocks (dx: number, step = betweenblocks!, bscale = blockscale, by = blockdy) {
         var pal = gn('palette')!;
         var spr = ScratchJr.getSprite() as Sprite;
         var list = spr ? spr.sounds : [];
+        var libSounds = Array.isArray(MediaLib.sounds) ? MediaLib.sounds : [];
         var newb;
         
         for (var i = 0; i < list.length; i++) {
-            var op = (MediaLib.sounds.indexOf(list[i]) < 0) ? 'playusersnd' : 'playsnd';
-            var val = (MediaLib.sounds.indexOf(list[i]) < 0) ? i : list[i];
-            newb = Palette.addBlockSound(pal, op, val, dx, blockdy);
+            var op = (libSounds.indexOf(list[i]) < 0) ? 'playusersnd' : 'playsnd';
+            var val = (libSounds.indexOf(list[i]) < 0) ? i : list[i];
+            newb = Palette.addBlockSound(pal, op, val, dx, by, bscale);
             newb.lift();
-            dx += betweenblocks!;
+            dx += step;
         }
-        if ((list.length < 6) && Record.available && newb) {
-            Palette.drawRecordSound(newb.div.offsetWidth, newb.div.offsetHeight, dx);
-            dx += betweenblocks!;
-            Palette.drawAddSound(newb.div.offsetWidth, newb.div.offsetHeight, dx);
+        if (list.length < 6) {
+            var slotW = newb ? newb.div.offsetWidth : Math.round(76 * bscale);
+            var slotH = newb ? newb.div.offsetHeight : Math.round(66 * bscale);
+            if (Record.available) {
+                Palette.drawRecordSound(slotW, slotH, dx, by);
+                dx += step;
+            }
+            Palette.drawAddSound(slotW, slotH, dx, by);
         }
     }
 
-    static addBlockSound (parent: HTMLElement, op: string, val: string | number, dx: number, dy: number) {
+    static addBlockSound (parent: HTMLElement, op: string, val: string | number, dx: number, dy: number, bscale = blockscale) {
         var spec = BlockSpecs.defs[op] as unknown[];
         var old = spec[4];
         spec[4] = val;
-        var newb = Palette.newScaledBlock(parent, op, blockscale, dx, dy);
+        var newb = Palette.newScaledBlock(parent, op, bscale, dx, dy);
         spec[4] = old;
         return newb;
     }
 
-    static drawRecordSound (w: number, h: number, dx: number) {
+    static drawRecordSound (w: number, h: number, dx: number, dy = 6 * scaleMultiplier) {
         var pal = gn('palette')!;
         var div = newDiv(pal, dx, 0, w, h, {
-            top: (6 * scaleMultiplier) + 'px'
+            top: dy + 'px'
         });
         div.setAttribute('id', 'recordslot');
         div.className = 'recordslot';
@@ -547,10 +563,10 @@ export default class Palette {
         };
     }
 
-    static drawAddSound (w: number, h: number, dx: number) {
+    static drawAddSound (w: number, h: number, dx: number, dy = 6 * scaleMultiplier) {
         var pal = gn('palette')!;
         var div = newDiv(pal, dx, 0, w, h, {
-            top: (6 * scaleMultiplier) + 'px'
+            top: dy + 'px'
         });
         div.setAttribute('id', 'addsoundslot');
         div.className = 'recordslot';

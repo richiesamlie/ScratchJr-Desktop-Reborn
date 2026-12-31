@@ -21,6 +21,7 @@ import {
     isDrawableCrayonMode,
     normalizeCrayonMode,
 } from '../blocks/Crayons';
+import { getNoteSpec, normalizeNote } from '../blocks/Notes';
 import PlatformBridge from '../../platform/PlatformBridge';
 import IO from '../../platform/IO';
 import MediaLib from '../../platform/MediaLib';
@@ -91,6 +92,9 @@ export default class Sprite {
     balloon: HTMLElement | null = null;
     emoteClass: string | null = null;
     emotePreviewTimer: ReturnType<typeof setTimeout> | null = null;
+    noteParticles: HTMLElement[] = [];
+    noteBopTimer: ReturnType<typeof setTimeout> | null = null;
+    noteParticleToggle: number = 0;
     page!: Page;
     watermark!: Element;
     thumbnail!: HTMLElement;
@@ -374,6 +378,7 @@ export default class Sprite {
         this.fadeEffect = 0;
         this.applyEffects();
         this.clearEmoteReaction();
+        this.clearNoteEffects();
     }
 
     goHome () {
@@ -1026,6 +1031,7 @@ Math.floor(h));
         this.drawBalloon();
 
         if (this.img && this.img.classList) {
+            this.clearNoteBop();
             this.img.classList.add(anim.spriteClass);
             this.emoteClass = anim.spriteClass;
         }
@@ -1037,6 +1043,197 @@ Math.floor(h));
             this.emotePreviewTimer = null;
             this.closeBalloon();
         }, durationMs);
+    }
+
+    clearNoteBop () {
+        if (this.noteBopTimer != null) {
+            clearTimeout(this.noteBopTimer);
+            this.noteBopTimer = null;
+        }
+        if (this.img && this.img.classList) {
+            this.img.classList.remove('note-sprite-bop');
+        }
+    }
+
+    clearNoteEffects () {
+        this.clearNoteBop();
+        if (this.noteParticles && this.noteParticles.length > 0) {
+            for (let i = 0; i < this.noteParticles.length; i++) {
+                const el = this.noteParticles[i];
+                if (el && el.parentNode) {
+                    el.parentNode.removeChild(el);
+                }
+            }
+            this.noteParticles = [];
+        }
+    }
+
+    playNoteVisual (note: unknown) {
+        const spec = getNoteSpec(note);
+        if (typeof document !== 'undefined') {
+            const container = (this.page && this.page.div)
+                || (this.div && this.div.parentElement)
+                || (() => {
+                    try {
+                        return enginePorts().getStage()?.currentPage?.div || null;
+                    } catch (_) {
+                        return null;
+                    }
+                })();
+            if (container) {
+                const spriteWidth = (this.div && this.div.offsetWidth) ? this.div.offsetWidth : 0;
+                const toggle = this.noteParticleToggle % 3;
+                this.noteParticleToggle++;
+                const jitter = toggle === 0 ? -10 : (toggle === 1 ? 10 : 0);
+                const centerX = this.screenLeft() + (spriteWidth * this.scale / 2) - 14 + jitter;
+                const dx = Math.round(Math.max(4, Math.min(450, centerX)));
+                const dy = Math.round(Math.max(4, Math.min(326, this.screenTop() - 18)));
+
+                const particle = document.createElement('div');
+                particle.className = 'note-float-particle';
+                particle.dataset.note = spec.id;
+                particle.style.left = dx + 'px';
+                particle.style.top = dy + 'px';
+                particle.style.pointerEvents = 'none';
+                particle.style.zIndex = '3';
+
+                const svgNS = 'http://www.w3.org/2000/svg';
+                const svg = document.createElementNS(svgNS, 'svg');
+                svg.setAttribute('viewBox', '0 0 28 28');
+                svg.setAttribute('width', '28');
+                svg.setAttribute('height', '28');
+                svg.setAttribute('aria-hidden', 'true');
+
+                if (spec.isHighOctave) {
+                    const stem = document.createElementNS(svgNS, 'path');
+                    stem.setAttribute('d', 'M10,20 L10,9 L21,6 L21,17');
+                    stem.setAttribute('fill', 'none');
+                    stem.setAttribute('stroke', '#FFFFFF');
+                    stem.setAttribute('stroke-width', '4.2');
+                    stem.setAttribute('stroke-linecap', 'round');
+                    stem.setAttribute('stroke-linejoin', 'round');
+                    svg.appendChild(stem);
+
+                    const stemFill = document.createElementNS(svgNS, 'path');
+                    stemFill.setAttribute('d', 'M10,20 L10,9 L21,6 L21,17');
+                    stemFill.setAttribute('fill', 'none');
+                    stemFill.setAttribute('stroke', spec.color);
+                    stemFill.setAttribute('stroke-width', '2.3');
+                    stemFill.setAttribute('stroke-linecap', 'round');
+                    stemFill.setAttribute('stroke-linejoin', 'round');
+                    svg.appendChild(stemFill);
+
+                    const head1 = document.createElementNS(svgNS, 'ellipse');
+                    head1.setAttribute('cx', '7.5');
+                    head1.setAttribute('cy', '20.5');
+                    head1.setAttribute('rx', '3.8');
+                    head1.setAttribute('ry', '2.8');
+                    head1.setAttribute('transform', 'rotate(-18 7.5 20.5)');
+                    head1.setAttribute('fill', spec.color);
+                    head1.setAttribute('stroke', '#FFFFFF');
+                    head1.setAttribute('stroke-width', '1.6');
+                    svg.appendChild(head1);
+
+                    const head2 = document.createElementNS(svgNS, 'ellipse');
+                    head2.setAttribute('cx', '18.5');
+                    head2.setAttribute('cy', '17.5');
+                    head2.setAttribute('rx', '3.8');
+                    head2.setAttribute('ry', '2.8');
+                    head2.setAttribute('transform', 'rotate(-18 18.5 17.5)');
+                    head2.setAttribute('fill', spec.color);
+                    head2.setAttribute('stroke', '#FFFFFF');
+                    head2.setAttribute('stroke-width', '1.6');
+                    svg.appendChild(head2);
+
+                    const star = document.createElementNS(svgNS, 'path');
+                    star.setAttribute('d', 'M24,2 L25,5 L28,6 L25,7 L24,10 L23,7 L20,6 L23,5 Z');
+                    star.setAttribute('fill', '#FFD600');
+                    star.setAttribute('stroke', '#FFFFFF');
+                    star.setAttribute('stroke-width', '0.9');
+                    svg.appendChild(star);
+                } else {
+                    const notePath = document.createElementNS(svgNS, 'path');
+                    notePath.setAttribute('d', 'M14,19 L14,5 C18,7 22,9 21,14 C19,11.5 17,10.5 14,9.8');
+                    notePath.setAttribute('fill', 'none');
+                    notePath.setAttribute('stroke', '#FFFFFF');
+                    notePath.setAttribute('stroke-width', '5');
+                    notePath.setAttribute('stroke-linecap', 'round');
+                    notePath.setAttribute('stroke-linejoin', 'round');
+                    svg.appendChild(notePath);
+
+                    const noteFill = document.createElementNS(svgNS, 'path');
+                    noteFill.setAttribute('d', 'M14,19 L14,5 C18,7 22,9 21,14 C19,11.5 17,10.5 14,9.8');
+                    noteFill.setAttribute('fill', 'none');
+                    noteFill.setAttribute('stroke', spec.color);
+                    noteFill.setAttribute('stroke-width', '2.6');
+                    noteFill.setAttribute('stroke-linecap', 'round');
+                    noteFill.setAttribute('stroke-linejoin', 'round');
+                    svg.appendChild(noteFill);
+
+                    const head = document.createElementNS(svgNS, 'ellipse');
+                    head.setAttribute('cx', '10.2');
+                    head.setAttribute('cy', '20');
+                    head.setAttribute('rx', '5.2');
+                    head.setAttribute('ry', '3.8');
+                    head.setAttribute('transform', 'rotate(-18 10.2 20)');
+                    head.setAttribute('fill', spec.color);
+                    head.setAttribute('stroke', '#FFFFFF');
+                    head.setAttribute('stroke-width', '1.8');
+                    svg.appendChild(head);
+                }
+
+                particle.appendChild(svg);
+                container.appendChild(particle);
+
+                if (!this.noteParticles) {
+                    this.noteParticles = [];
+                }
+                while (this.noteParticles.length >= 12) {
+                    const oldest = this.noteParticles.shift();
+                    if (oldest && oldest.parentNode) {
+                        oldest.parentNode.removeChild(oldest);
+                    }
+                }
+                this.noteParticles.push(particle);
+
+                let removed = false;
+                const removeParticle = () => {
+                    if (removed) {
+                        return;
+                    }
+                    removed = true;
+                    clearTimeout(fallbackTimer);
+                    if (particle.parentNode) {
+                        particle.parentNode.removeChild(particle);
+                    }
+                    const idx = this.noteParticles.indexOf(particle);
+                    if (idx >= 0) {
+                        this.noteParticles.splice(idx, 1);
+                    }
+                };
+                const fallbackTimer = setTimeout(removeParticle, 750);
+                particle.addEventListener('animationend', removeParticle, { once: true });
+            }
+        }
+
+        if (!this.emoteClass && this.img && this.img.classList) {
+            this.clearNoteBop();
+            void this.img.offsetWidth;
+            this.img.classList.add('note-sprite-bop');
+            this.noteBopTimer = setTimeout(() => {
+                this.noteBopTimer = null;
+                if (this.img && this.img.classList) {
+                    this.img.classList.remove('note-sprite-bop');
+                }
+            }, 320);
+        }
+    }
+
+    previewNote (note: unknown) {
+        if (this.shown === false) {
+            return;
+        }
+        this.playNoteVisual(normalizeNote(note));
     }
 
     updateBubble () {

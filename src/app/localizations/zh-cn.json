@@ -424,5 +424,8 @@
     "FONT_FAMILY": "Font",
     "BLOCKS_CRAYON": "蜡笔轨迹",
     "BLOCKS_CRAYON_DESCRIPTION": "角色移动时在身后画出彩色轨迹。可选择颜色、彩虹、抬起蜡笔或清空画布。",
-    "BLOCK_DESC_CRAYON": "蜡笔"
+    "BLOCK_DESC_CRAYON": "蜡笔",
+    "BLOCKS_PLAY_NOTE": "演奏音符",
+    "BLOCKS_PLAY_NOTE_DESCRIPTION": "在彩虹木琴上演奏一个音符。点击琴键选择音符，调整速度可以弹得更慢或更快。",
+    "BLOCK_DESC_PLAY_NOTE": "演奏音符"
 }
