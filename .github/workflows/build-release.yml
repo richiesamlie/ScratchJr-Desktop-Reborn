@@ -146,7 +146,7 @@ jobs:
           curl -sL "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip" -o wix3.zip
           echo "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31 *wix3.zip" | sha256sum -c -
           mkdir -p out/wix3
-          unzip -q wix3.zip -d out/wix3
+          powershell -NoProfile -Command "Expand-Archive -Path 'wix3.zip' -DestinationPath 'out/wix3' -Force -ErrorAction Stop"
           echo "Building MSI..."
           node scripts/build-msi.js
           cp out/installer/ScratchJr.msi ScratchJr-electron-win32-x64.msi
