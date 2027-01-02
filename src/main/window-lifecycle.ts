@@ -15,12 +15,20 @@ import { isParentFolder } from '../lib/path-utils';
 
 export function isAppFileUrl(urlOrOrigin?: string): boolean {
     if (!urlOrOrigin) return false;
-    if (urlOrOrigin === 'file://' || urlOrOrigin === 'file:///') return true;
     try {
         const targetPath = fileURLToPath(urlOrOrigin);
         const appRoot = path.resolve(path.join(__dirname, '..', '..', 'src', 'app'));
         const relative = path.relative(appRoot, targetPath);
-        return relative === '' || isParentFolder(appRoot, targetPath);
+        if (!(relative === '' || isParentFolder(appRoot, targetPath))) {
+            return false;
+        }
+        if (fs.existsSync(appRoot) && fs.existsSync(targetPath)) {
+            const realRoot = fs.realpathSync(appRoot);
+            const realTarget = fs.realpathSync(targetPath);
+            const realRelative = path.relative(realRoot, realTarget);
+            return realRelative === '' || isParentFolder(realRoot, realTarget);
+        }
+        return true;
     } catch {
         return false;
     }
@@ -28,6 +36,7 @@ export function isAppFileUrl(urlOrOrigin?: string): boolean {
 
 let win: BrowserWindow | null = null;
 let dataStoreRef: ScratchJRDataStore | null = null;
+let closeInProgress = false;
 
 export const ALLOWED_PERMISSIONS = [
     'media',
@@ -68,6 +77,7 @@ export function getWindow(): BrowserWindow | null {
 }
 
 export function createWindow(dataStore: ScratchJRDataStore): BrowserWindow {
+    closeInProgress = false;
     const state = getWindowState();
 
     win = new BrowserWindow({
@@ -104,41 +114,34 @@ export function createWindow(dataStore: ScratchJRDataStore): BrowserWindow {
 
     // Security: also gate programmatic permission checks to the app's own file origin.
     win.webContents.session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
-        const requestingUrl = (details && details.requestingUrl) || requestingOrigin || (webContents && webContents.getURL ? webContents.getURL() : '');
+        const requestingUrl = (details && details.requestingUrl) || (webContents && webContents.getURL ? webContents.getURL() : '') || requestingOrigin;
         return ALLOWED_PERMISSIONS.includes(permission) && isAppFileUrl(requestingUrl);
     });
 
     // Security: only allow in-app file:// navigations under src/app.
-    win.webContents.on('will-navigate', (event, navigationUrl) => {
-        const appRoot = path.resolve(path.join(__dirname, '..', '..', 'src', 'app'));
-        let targetPath: string | null = null;
-
-        try {
-            targetPath = fileURLToPath(navigationUrl);
-        } catch (e) {
-            targetPath = null;
-        }
-
-        if (!targetPath) {
+    const guardNavigation = (event: { preventDefault: () => void }, navigationUrl: string) => {
+        if (!isAppFileUrl(navigationUrl)) {
             event.preventDefault();
-            debugLog('Blocked navigation (non-file URL):', navigationUrl);
-            return;
+            debugLog('Blocked navigation (outside app root or non-file URL):', navigationUrl);
         }
-
-        const relative = path.relative(appRoot, targetPath);
-        const allowed = (relative === '' || isParentFolder(appRoot, targetPath));
-        if (!allowed) {
-            event.preventDefault();
-            debugLog('Blocked navigation (outside app root):', navigationUrl);
-        }
+    };
+    win.webContents.on('will-navigate', guardNavigation);
+    win.webContents.on('will-redirect', guardNavigation);
+    win.webContents.on('will-frame-navigate', (details) => {
+        guardNavigation(details, details.url);
     });
 
     win.on('resize', saveWindowState);
     win.on('move', saveWindowState);
+    win.on('closed', () => {
+        closeInProgress = false;
+    });
 
     win.on('close', (e) => {
         e.preventDefault();
         saveWindowState();
+        if (closeInProgress) return;
+        closeInProgress = true;
         win!.webContents.send('app-close');
         // Fallback: force-quit after 10 seconds if renderer doesn't ack.
         // Save the database synchronously before destroying to prevent data loss.
@@ -146,8 +149,9 @@ export function createWindow(dataStore: ScratchJRDataStore): BrowserWindow {
             if (win && !win.isDestroyed()) {
                 try {
                     if (dataStoreRef?.databaseManager) {
-                        dataStoreRef.databaseManager.flushPendingSave();
-                        dataStoreRef.databaseManager.save();
+                        if (!dataStoreRef.databaseManager.flushPendingSave()) {
+                            dataStoreRef.databaseManager.save();
+                        }
                     }
                 } catch (_) { /* best-effort */ }
                 win.destroy();
@@ -188,5 +192,6 @@ export function createWindow(dataStore: ScratchJRDataStore): BrowserWindow {
 }
 
 export function destroyWindow(): void {
+    closeInProgress = false;
     win = null;
 }

@@ -18,6 +18,7 @@ export class ScratchJRDataStore {
     electronBrowserWindow: BrowserWindow | null;
     databaseManager: DatabaseManager | null = null;
     private _dbInitPromise: Promise<DatabaseManager> | null = null;
+    pendingDbRecovery: 'restored' | 'reset' | null = null;
 
     constructor(electronBrowserWindow: BrowserWindow | null) {
         this.electronBrowserWindow = electronBrowserWindow;
@@ -27,15 +28,61 @@ export class ScratchJRDataStore {
         return crypto.createHash('md5').update(data).digest('hex');
     }
 
+    private notifyDbRecovery(kind: 'restored' | 'reset'): void {
+        if (this.electronBrowserWindow && !this.electronBrowserWindow.isDestroyed()) {
+            this.pendingDbRecovery = null;
+            if (kind === 'restored') {
+                this.electronBrowserWindow.webContents.send('databaseRestored', {});
+            } else {
+                this.electronBrowserWindow.webContents.send('databaseCorruptedReset', {});
+                dialog.showMessageBox(
+                    this.electronBrowserWindow,
+                    {
+                        type: 'warning',
+                        buttons: ['OK'],
+                        title: 'Database Reset',
+                        message: 'The ScratchJr database and backup were unreadable or corrupted. A fresh project store has been created.'
+                    }
+                );
+            }
+        } else {
+            this.pendingDbRecovery = kind;
+        }
+    }
+
+    flushPendingDbRecovery(): void {
+        const pending = this.pendingDbRecovery;
+        if (!pending) return;
+        // Clear first to prevent reload loops if the renderer reloads on event receipt
+        this.pendingDbRecovery = null;
+        this.notifyDbRecovery(pending);
+    }
+
+    private createDbCallbacks() {
+        return {
+            onAutoRecovery: () => {
+                this.notifyDbRecovery('restored');
+            },
+            onCorruptionReset: () => {
+                this.notifyDbRecovery('reset');
+            },
+        };
+    }
+
     async getDatabaseManager(): Promise<DatabaseManager> {
         if (!this.databaseManager) {
             if (!this._dbInitPromise) {
                 const scratchFolder = ScratchJRDataStore.getScratchJRFolder();
                 const scratchDBPath = path.join(scratchFolder, 'scratchjr.sqllite');
-                this._dbInitPromise = DatabaseManager.initialize(scratchDBPath);
+                const callbacks = this.createDbCallbacks();
+                this._dbInitPromise = DatabaseManager.initialize(scratchDBPath, undefined, callbacks)
+                    .then((db) => {
+                        this.databaseManager = db;
+                        this.finishInit(db);
+                        return db;
+                    });
             }
-            this.databaseManager = await this._dbInitPromise;
-            this.finishInit(this.databaseManager);
+            return await this._dbInitPromise;
         }
         return this.databaseManager;
     }
@@ -49,26 +96,10 @@ export class ScratchJRDataStore {
         } catch (e) {
             debugLog('media directory setup failed — staying on DB-backed media:', e);
         }
-        // Wire up auto-recovery notification to the renderer
-        db.onAutoRecovery = () => {
-            if (this.electronBrowserWindow && !this.electronBrowserWindow.isDestroyed()) {
-                this.electronBrowserWindow.webContents.send('databaseRestored', {});
-            }
-        };
-        db.onCorruptionReset = () => {
-            if (this.electronBrowserWindow && !this.electronBrowserWindow.isDestroyed()) {
-                this.electronBrowserWindow.webContents.send('databaseCorruptedReset', {});
-                dialog.showMessageBox(
-                    this.electronBrowserWindow,
-                    {
-                        type: 'warning',
-                        buttons: ['OK'],
-                        title: 'Database Reset',
-                        message: 'The ScratchJr database and backup were unreadable or corrupted. A fresh project store has been created.'
-                    }
-                );
-            }
-        };
+        // Keep recovery callbacks wired for post-init open()/recover calls too
+        const callbacks = this.createDbCallbacks();
+        db.onAutoRecovery = callbacks.onAutoRecovery;
+        db.onCorruptionReset = callbacks.onCorruptionReset;
     }
 
     hasRestoreDatabase(): boolean {
@@ -83,20 +114,29 @@ export class ScratchJRDataStore {
         const scratchRestoreDB = path.join(scratchFolder, 'scratchjr.sqllite.restore');
 
         if (fs.existsSync(scratchRestoreDB)) {
-            this.databaseManager = await DatabaseManager.initialize(scratchDBPath, scratchRestoreDB);
-            this.finishInit(this.databaseManager);
+            if (this.databaseManager) {
+                this.databaseManager.flushPendingSave();
+                this.databaseManager.close();
+            }
+            const callbacks = this.createDbCallbacks();
+            const restored = await DatabaseManager.initialize(scratchDBPath, scratchRestoreDB, callbacks);
+            this.databaseManager = restored;
+            this._dbInitPromise = Promise.resolve(restored);
+            this.finishInit(restored);
 
-            this.electronBrowserWindow!.webContents.send('databaseRestored', {});
+            if (this.electronBrowserWindow && !this.electronBrowserWindow.isDestroyed()) {
+                this.electronBrowserWindow.webContents.send('databaseRestored', {});
 
-            dialog.showMessageBox(
-                this.electronBrowserWindow!,
-                {
-                    type: 'info',
-                    buttons: ['OK'],
-                    title: 'Database Restored',
-                    message: 'The database has been restored'
-                }
-            );
+                dialog.showMessageBox(
+                    this.electronBrowserWindow,
+                    {
+                        type: 'info',
+                        buttons: ['OK'],
+                        title: 'Database Restored',
+                        message: 'The database has been restored'
+                    }
+                );
+            }
 
         } else {
             dialog.showErrorBox('Database Restored', 'The database not been restored.  Could not find file: ' + scratchRestoreDB);

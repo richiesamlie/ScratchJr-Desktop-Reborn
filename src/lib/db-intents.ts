@@ -48,9 +48,15 @@ export const TABLES: Record<string, readonly string[]> = {
 const OPS = new Set(['select', 'insert', 'update', 'delete']);
 const SELECT_KEYS = new Set(['op', 'table', 'items', 'where', 'order']);
 const WRITE_KEYS = new Set(['op', 'table', 'row', 'id']);
+const WHERE_KEYS = new Set(['col', 'op', 'value']);
+const ORDER_KEYS = new Set(['col', 'dir']);
 
 function isPrimitive(v: unknown): v is DbValue {
     return v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+}
+
+function isDbId(v: unknown): v is string | number {
+    return typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
 }
 
 function assertColumns(table: string, cols: readonly string[], what: string): void {
@@ -62,11 +68,22 @@ function assertColumns(table: string, cols: readonly string[], what: string): vo
 }
 
 function composeWhere(intent: DbIntent): { sql: string; values: DbValue[] } {
+    if (intent.where !== undefined && !Array.isArray(intent.where)) {
+        throw new Error('where must be an array');
+    }
     const clauses = intent.where ?? [];
     const values: DbValue[] = [];
     const parts = clauses.map((cl) => {
-        if (!cl || !TABLES[intent.table].includes(cl.col)) {
-            throw new Error(`unknown where column on ${intent.table}: ${String(cl && cl.col)}`);
+        if (!cl || typeof cl !== 'object' || Array.isArray(cl)) {
+            throw new Error('where clause must be an object');
+        }
+        for (const k of Object.keys(cl)) {
+            if (!WHERE_KEYS.has(k)) {
+                throw new Error(`unexpected key in where clause: ${k}`);
+            }
+        }
+        if (typeof cl.col !== 'string' || !TABLES[intent.table].includes(cl.col)) {
+            throw new Error(`unknown where column on ${intent.table}: ${String(cl.col)}`);
         }
         if (cl.op === 'IS NULL') {
             if ('value' in cl && cl.value !== undefined) throw new Error('IS NULL takes no value');
@@ -103,19 +120,30 @@ export function parseDbIntent(raw: unknown): { sql: string; values: DbValue[]; k
         let cols = '*';
         if (intent.items !== undefined) {
             if (!Array.isArray(intent.items)) throw new Error('items must be an array');
-            assertColumns(intent.table, intent.items.map(String), 'items');
-            cols = intent.items.join(', ');
+            for (const item of intent.items) {
+                if (typeof item !== 'string') throw new Error('items entries must be strings');
+            }
+            assertColumns(intent.table, intent.items, 'items');
+            cols = intent.items.length > 0 ? intent.items.join(', ') : '*';
         }
         const w = composeWhere(intent);
         let orderSql = '';
         if (intent.order !== undefined) {
             const o = intent.order as Record<string, unknown>;
-            if (!o || !TABLES[intent.table].includes(String(o.col))) {
+            if (!o || typeof o !== 'object' || Array.isArray(o)) {
+                throw new Error('order must be an object');
+            }
+            for (const k of Object.keys(o)) {
+                if (!ORDER_KEYS.has(k)) {
+                    throw new Error(`unexpected key in order clause: ${k}`);
+                }
+            }
+            if (typeof o.col !== 'string' || !TABLES[intent.table].includes(o.col)) {
                 throw new Error(`unknown order column on ${intent.table}`);
             }
             const dir = o.dir === undefined ? 'asc' : o.dir;
             if (dir !== 'asc' && dir !== 'desc') throw new Error('order dir must be asc|desc');
-            orderSql = ` order by ${String(o.col)} ${dir}`;
+            orderSql = ` order by ${o.col} ${dir}`;
         }
         return { sql: `select ${cols} from ${intent.table}${w.sql}${orderSql}`, values: w.values, kind: 'select' };
     }
@@ -125,8 +153,9 @@ export function parseDbIntent(raw: unknown): { sql: string; values: DbValue[]; k
     }
 
     if (intent.op === 'insert') {
+        if ('id' in intent && intent.id !== undefined) throw new Error('insert does not accept id');
         const row = intent.row as Record<string, unknown> | undefined;
-        if (!row || typeof row !== 'object') throw new Error('insert requires row');
+        if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('insert requires row');
         const keys = Object.keys(row);
         if (keys.length === 0) throw new Error('insert requires at least one column');
         assertColumns(intent.table, keys, 'insert');
@@ -143,11 +172,11 @@ export function parseDbIntent(raw: unknown): { sql: string; values: DbValue[]; k
 
     if (intent.op === 'update') {
         const row = intent.row as Record<string, unknown> | undefined;
-        if (!row || typeof row !== 'object') throw new Error('update requires row');
+        if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('update requires row');
         const keys = Object.keys(row);
         if (keys.length === 0) throw new Error('update requires at least one column');
         assertColumns(intent.table, keys, 'update');
-        if (!isPrimitive(intent.id)) throw new Error('update requires id');
+        if (!isDbId(intent.id)) throw new Error('update requires string or numeric id');
         const values = keys.map((k) => {
             if (!isPrimitive(row[k])) throw new Error('update values must be primitives');
             return row[k] as DbValue;
@@ -161,6 +190,7 @@ export function parseDbIntent(raw: unknown): { sql: string; values: DbValue[]; k
     }
 
     // delete
-    if (!isPrimitive(intent.id)) throw new Error('delete requires id');
+    if ('row' in intent && intent.row !== undefined) throw new Error('delete does not accept row');
+    if (!isDbId(intent.id)) throw new Error('delete requires string or numeric id');
     return { sql: `delete from ${intent.table} where id = ?`, values: [intent.id], kind: 'write' };
 }

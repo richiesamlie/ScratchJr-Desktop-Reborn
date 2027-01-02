@@ -163,21 +163,25 @@ describe('Electron IPC Handlers (Task 6.2)', () => {
             expect(mockDb.saveToProjectFiles).toHaveBeenCalledWith('mock_md5_svgc.svg', 'svgcontent');
         });
 
-        it('io_remove removes project file from databaseManager', async () => {
+        it('io_remove removes project file and returns false for unsafe names', async () => {
+            mockDb.removeProjectFile.mockReturnValueOnce(true).mockReturnValueOnce(false);
             const handler = handlers.get('io_remove');
-            const res = await handler({}, 'old.svg');
-            expect(res).toBe(true);
+            expect(await handler({}, 'old.svg')).toBe(true);
             expect(mockDb.removeProjectFile).toHaveBeenCalledWith('old.svg');
+            expect(await handler({}, '../escape.svg')).toBe(false);
         });
     });
 
     describe('export dialog handlers', () => {
-        it('save-sjr-file returns null if dataB64 is missing or dialog is canceled', async () => {
+        it('save-sjr-file returns null if dataB64 is missing, invalid base64, or dialog is canceled', async () => {
             const handler = handlers.get('save-sjr-file');
             expect(await handler({}, null)).toBeNull();
+            expect(await handler({}, { dataB64: 'abc', suggestedName: 'myproject' })).toBeNull();
+            expect(dialog.showSaveDialog).not.toHaveBeenCalled();
 
             dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true });
-            expect(await handler({}, { dataB64: 'abc', suggestedName: 'myproject' })).toBeNull();
+            expect(await handler({}, { dataB64: 'YWJj', suggestedName: 'myproject' })).toBeNull();
+            expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
         });
 
         it('save-stage-png returns null if dataUrl is invalid or dialog is canceled', async () => {
@@ -185,7 +189,7 @@ describe('Electron IPC Handlers (Task 6.2)', () => {
             expect(await handler({}, { dataUrl: 'invalid', suggestedName: 'stage' })).toBeNull();
 
             dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true });
-            expect(await handler({}, { dataUrl: 'data:image/png;base64,iVBOR', suggestedName: 'stage' })).toBeNull();
+            expect(await handler({}, { dataUrl: 'data:image/png;base64,iVBORw0K', suggestedName: 'stage' })).toBeNull();
         });
     });
 });

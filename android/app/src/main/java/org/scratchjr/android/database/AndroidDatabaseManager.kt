@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
 import android.util.Log
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -32,6 +33,17 @@ class AndroidDatabaseManager(private val context: Context) {
             )
         )
         private val ALLOWED_TABLES = TABLE_COLUMNS.keys
+        private val SELECT_KEYS = setOf("op", "table", "items", "where", "order")
+        private val WRITE_KEYS = setOf("op", "table", "row", "id")
+        private val ORDER_KEYS = setOf("col", "dir")
+        private val WHERE_KEYS = setOf("col", "op", "value")
+
+        private fun escapeLike(value: String): String {
+            return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+        }
     }
 
     private val dbHelper = DbOpenHelper(context)
@@ -48,24 +60,137 @@ class AndroidDatabaseManager(private val context: Context) {
         cleanOrphanedTmpFiles()
     }
 
+    private val backupLock = Any()
+    @Volatile
+    private var lastBackupElapsedMs: Long = 0L
+
+    private fun saveBackup(force: Boolean = false): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastBackupElapsedMs > 0L && (now - lastBackupElapsedMs) < 2000L) {
+            return true
+        }
+        synchronized(backupLock) {
+            val checkNow = android.os.SystemClock.elapsedRealtime()
+            if (!force && lastBackupElapsedMs > 0L && (checkNow - lastBackupElapsedMs) < 2000L) {
+                return true
+            }
+            return try {
+                val dbFile = context.getDatabasePath(DbOpenHelper.DATABASE_NAME)
+                if (!dbFile.exists()) return false
+                // Checkpoint WAL into the main DB file before copying so .bak is self-consistent
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE);", null).use { it.moveToFirst() }
+                val bakFile = File(dbFile.parentFile, "${dbFile.name}.bak")
+                val tmpBak = File(dbFile.parentFile, "${dbFile.name}.bak.tmp.${System.nanoTime()}")
+                try {
+                    dbFile.inputStream().use { input ->
+                        FileOutputStream(tmpBak).use { output ->
+                            input.copyTo(output)
+                            output.flush()
+                            output.fd.sync()
+                        }
+                    }
+                    Files.move(
+                        tmpBak.toPath(),
+                        bakFile.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING
+                    )
+                    lastBackupElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    true
+                } catch (e: Exception) {
+                    tmpBak.delete()
+                    Log.w(TAG, "saveBackup failed", e)
+                    false
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "saveBackup checkpoint failed", e)
+                false
+            }
+        }
+    }
+
     private fun checkIntegrity() {
+        var isCorrupt = false
         try {
             db.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
                 if (cursor.moveToFirst()) {
                     val result = cursor.getString(0)
                     if (!"ok".equals(result, ignoreCase = true)) {
                         Log.w(TAG, "PRAGMA integrity_check failed: $result")
+                        isCorrupt = true
                     }
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error checking database integrity", e)
+            isCorrupt = true
+        }
+        if (isCorrupt) {
+            recoverOrQuarantineCorruptDb()
+        } else {
+            saveBackup(force = true)
+        }
+    }
+
+    private fun recoverOrQuarantineCorruptDb() {
+        try {
+            dbHelper.close()
+        } catch (_: Exception) {}
+        val dbFile = context.getDatabasePath(DbOpenHelper.DATABASE_NAME)
+        val bakFile = File(dbFile.parentFile, "${dbFile.name}.bak")
+        if (bakFile.exists() && isValidSqliteFile(bakFile)) {
+            val tmpFile = File(dbFile.parentFile, "${dbFile.name}.restore.tmp.${System.nanoTime()}")
+            try {
+                bakFile.copyTo(tmpFile, overwrite = true)
+                Files.move(
+                    tmpFile.toPath(),
+                    dbFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+                File("${dbFile.absolutePath}-wal").delete()
+                File("${dbFile.absolutePath}-shm").delete()
+                Log.w(TAG, "Recovered corrupt database from backup")
+                return
+            } catch (e: Exception) {
+                tmpFile.delete()
+                Log.e(TAG, "Failed to restore database from backup", e)
+            }
+        }
+        try {
+            val corruptFile = File(dbFile.parentFile, "${dbFile.name}.corrupt.${System.currentTimeMillis()}")
+            val quarantined = if (dbFile.exists()) {
+                dbFile.renameTo(corruptFile)
+            } else {
+                true
+            }
+            if (quarantined) {
+                File("${dbFile.absolutePath}-wal").delete()
+                File("${dbFile.absolutePath}-shm").delete()
+                Log.w(TAG, "Quarantined corrupt database to ${corruptFile.name}")
+            } else {
+                Log.e(TAG, "Failed to rename corrupt database; preserving WAL/SHM files")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to quarantine corrupt database", e)
+        }
+    }
+
+    private fun isValidSqliteFile(file: File): Boolean {
+        return try {
+            SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { candidate ->
+                candidate.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
+                    cursor.moveToFirst() && "ok".equals(cursor.getString(0), ignoreCase = true)
+                }
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
     private fun cleanOrphanedTmpFiles() {
         try {
-            mediaDirectory.listFiles { file -> file.name.endsWith(".tmp") }?.forEach { tmpFile ->
+            mediaDirectory.listFiles { file ->
+                file.name.endsWith(".tmp") || file.name.contains(".tmp.")
+            }?.forEach { tmpFile ->
                 tmpFile.delete()
                 Log.d(TAG, "Cleaned orphaned media tmp file: ${tmpFile.name}")
             }
@@ -80,10 +205,31 @@ class AndroidDatabaseManager(private val context: Context) {
      * src/main/database.ts: basename must equal the requested name).
      */
     private fun mediaFilePath(name: String): File? {
-        if (name.isEmpty()) return null
+        if (name.isEmpty() ||
+            name.contains('/') ||
+            name.contains('\\') ||
+            name.contains("..") ||
+            name.contains('\u0000')
+        ) {
+            return null
+        }
         val base = File(name).name
         if (base != name || base == "." || base == ".." || base.isEmpty()) return null
         return File(mediaDirectory, base)
+    }
+
+    private fun hasOnlyAllowedKeys(json: JSONObject, allowed: Set<String>): Boolean {
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            if (!allowed.contains(keys.next())) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun isValidRowId(id: Any?): Boolean {
+        return id is String || id is Number
     }
 
     /**
@@ -93,9 +239,18 @@ class AndroidDatabaseManager(private val context: Context) {
     fun executeStmt(jsonStr: String): String {
         return try {
             val json = JSONObject(jsonStr)
+            if (!hasOnlyAllowedKeys(json, WRITE_KEYS)) {
+                Log.w(TAG, "executeStmt: rejected unexpected top-level key")
+                return "-2"
+            }
 
-            val op = json.optString("op", "").lowercase()
-            val table = json.optString("table", "").uppercase()
+            val rawOp = if (json.has("op")) json.get("op") else return "-2"
+            if (rawOp !is String) return "-2"
+            val op = rawOp.lowercase()
+
+            val rawTable = if (json.has("table")) json.get("table") else return "-2"
+            if (rawTable !is String) return "-2"
+            val table = rawTable.uppercase()
             val allowedCols = TABLE_COLUMNS[table]
             if (allowedCols == null) {
                 Log.w(TAG, "executeStmt: rejected unknown table: $table")
@@ -104,44 +259,69 @@ class AndroidDatabaseManager(private val context: Context) {
 
             when (op) {
                 "insert" -> {
-                    val row = json.optJSONObject("row")
-                    if (row == null || row.length() == 0) {
+                    if (json.has("id")) {
+                        Log.w(TAG, "executeStmt: insert rejects id key")
+                        return "-2"
+                    }
+                    val rawRow = if (json.has("row")) json.get("row") else return "-2"
+                    val row = rawRow as? JSONObject ?: return "-2"
+                    if (row.length() == 0) {
                         Log.w(TAG, "executeStmt: insert requires non-empty row")
                         return "-2"
                     }
                     val values = contentValuesFrom(row, allowedCols) ?: return "-2"
-                    val id = db.insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-                    id.toString()
+                    val id = db.insert(table, null, values)
+                    if (id < 0L) {
+                        "-3"
+                    } else {
+                        saveBackup(force = false)
+                        id.toString()
+                    }
                 }
                 "update" -> {
-                    val row = json.optJSONObject("row")
-                    if (row == null || row.length() == 0) {
+                    val rawRow = if (json.has("row")) json.get("row") else return "-2"
+                    val row = rawRow as? JSONObject ?: return "-2"
+                    if (row.length() == 0) {
                         Log.w(TAG, "executeStmt: update requires non-empty row")
                         return "-2"
                     }
-                    val id = json.opt("id")
-                    val values = contentValuesFrom(row, allowedCols) ?: return "-2"
-                    // The renderer always sends ids (verified: IO.ts + PlatformBridge
-                    // setfield); log-and-noop on an id-less update rather than
-                    // silently rewriting every row.
-                    if (id == null || id == JSONObject.NULL) {
+                    if (!json.has("id")) {
                         Log.w(TAG, "executeStmt: update without id rejected")
-                        "-2"
-                    } else {
-                        db.update(table, values, "ID = ?", arrayOf(id.toString())).toString()
+                        return "-2"
                     }
+                    val id = json.get("id")
+                    if (!isValidRowId(id)) {
+                        Log.w(TAG, "executeStmt: update rejected invalid id type")
+                        return "-2"
+                    }
+                    val values = contentValuesFrom(row, allowedCols) ?: return "-2"
+                    val changes = db.update(table, values, "ID = ?", arrayOf(id.toString()))
+                    if (changes > 0) saveBackup(force = false)
+                    changes.toString()
                 }
                 "delete" -> {
-                    val id = json.opt("id")
-                    if (id == null || id == JSONObject.NULL) {
-                        Log.w(TAG, "executeStmt: delete without id rejected")
-                        "-2"
-                    } else {
-                        db.delete(table, "ID = ?", arrayOf(id.toString())).toString()
+                    if (json.has("row")) {
+                        Log.w(TAG, "executeStmt: delete rejects row key")
+                        return "-2"
                     }
+                    if (!json.has("id")) {
+                        Log.w(TAG, "executeStmt: delete without id rejected")
+                        return "-2"
+                    }
+                    val id = json.get("id")
+                    if (!isValidRowId(id)) {
+                        Log.w(TAG, "executeStmt: delete rejected invalid id type")
+                        return "-2"
+                    }
+                    val changes = db.delete(table, "ID = ?", arrayOf(id.toString()))
+                    if (changes > 0) saveBackup(force = false)
+                    changes.toString()
                 }
                 else -> "-2"
             }
+        } catch (e: JSONException) {
+            Log.w(TAG, "executeStmt rejected malformed JSON: $jsonStr", e)
+            "-2"
         } catch (e: Exception) {
             Log.e(TAG, "executeStmt error with JSON: $jsonStr", e)
             "-3"
@@ -182,29 +362,49 @@ class AndroidDatabaseManager(private val context: Context) {
     fun executeQuery(jsonStr: String): String {
         return try {
             val json = JSONObject(jsonStr)
-            val op = json.optString("op", "select").lowercase()
+            if (!hasOnlyAllowedKeys(json, SELECT_KEYS)) {
+                Log.w(TAG, "executeQuery: rejected unexpected top-level key")
+                return "[]"
+            }
+
+            val rawOp = if (json.has("op")) json.get("op") else return "[]"
+            if (rawOp !is String) return "[]"
+            val op = rawOp.lowercase()
             if (op != "select") {
                 Log.w(TAG, "executeQuery: rejected non-select op: $op")
                 return "[]"
             }
 
-            val table = json.optString("table", "").uppercase()
+            val rawTable = if (json.has("table")) json.get("table") else return "[]"
+            if (rawTable !is String) return "[]"
+            val table = rawTable.uppercase()
             val allowedCols = TABLE_COLUMNS[table]
             if (allowedCols == null) {
                 Log.w(TAG, "executeQuery: rejected unknown table: $table")
                 return "[]"
             }
 
-            val items = json.optJSONArray("items")
-            val columns = if (items != null && items.length() > 0) {
-                val arr = Array(items.length()) { i -> items.getString(i).uppercase() }
-                for (col in arr) {
-                    if (!allowedCols.contains(col)) {
-                        Log.w(TAG, "executeQuery: rejected unknown select column: $col")
-                        return "[]"
+            val columns = if (json.has("items")) {
+                val items = json.get("items") as? JSONArray ?: return "[]"
+                if (items.length() == 0) {
+                    null
+                } else {
+                    val arr = Array(items.length()) { i ->
+                        val item = items.get(i)
+                        if (item !is String) {
+                            Log.w(TAG, "executeQuery: non-string item in items array")
+                            return "[]"
+                        }
+                        item.uppercase()
                     }
+                    for (col in arr) {
+                        if (!allowedCols.contains(col)) {
+                            Log.w(TAG, "executeQuery: rejected unknown select column: $col")
+                            return "[]"
+                        }
+                    }
+                    arr
                 }
-                arr
             } else {
                 null
             }
@@ -212,43 +412,83 @@ class AndroidDatabaseManager(private val context: Context) {
             var selection: String? = null
             val selectionArgsList = mutableListOf<String>()
 
-            val where = json.optJSONArray("where")
-            if (where != null && where.length() > 0) {
-                val clauses = mutableListOf<String>()
-                for (i in 0 until where.length()) {
-                    val clause = where.getJSONObject(i)
-                    val col = clause.getString("col").uppercase()
-                    if (!allowedCols.contains(col)) {
-                        Log.w(TAG, "executeQuery: rejected unknown where column: $col")
-                        return "[]"
-                    }
-                    val whereOp = clause.getString("op").uppercase()
-                    if (whereOp == "IS NULL") {
-                        clauses.add("$col IS NULL")
-                    } else if (whereOp == "=" || whereOp == "!=") {
-                        clauses.add("$col $whereOp ?")
-                        val v = clause.opt("value")
-                        if (v is JSONArray || v is JSONObject) {
+            if (json.has("where")) {
+                val where = json.get("where") as? JSONArray ?: return "[]"
+                if (where.length() > 0) {
+                    val clauses = mutableListOf<String>()
+                    for (i in 0 until where.length()) {
+                        val clause = where.get(i) as? JSONObject ?: return "[]"
+                        if (!hasOnlyAllowedKeys(clause, WHERE_KEYS)) {
+                            Log.w(TAG, "executeQuery: rejected unexpected key in where clause")
                             return "[]"
                         }
-                        selectionArgsList.add(v?.toString() ?: "")
-                    } else {
-                        Log.w(TAG, "executeQuery: rejected invalid where op: $whereOp")
-                        return "[]"
+                        val rawCol = if (clause.has("col")) clause.get("col") else return "[]"
+                        if (rawCol !is String) return "[]"
+                        val col = rawCol.uppercase()
+                        if (!allowedCols.contains(col)) {
+                            Log.w(TAG, "executeQuery: rejected unknown where column: $col")
+                            return "[]"
+                        }
+                        val rawWhereOp = if (clause.has("op")) clause.get("op") else return "[]"
+                        if (rawWhereOp !is String) return "[]"
+                        val whereOp = rawWhereOp.uppercase()
+                        if (whereOp == "IS NULL") {
+                            if (clause.has("value")) {
+                                Log.w(TAG, "executeQuery: IS NULL takes no value")
+                                return "[]"
+                            }
+                            clauses.add("$col IS NULL")
+                        } else if (whereOp == "=" || whereOp == "!=") {
+                            if (!clause.has("value")) {
+                                Log.w(TAG, "executeQuery: where value required for $whereOp")
+                                return "[]"
+                            }
+                            val v = clause.get("value")
+                            when (v) {
+                                is JSONArray, is JSONObject -> return "[]"
+                                JSONObject.NULL -> {
+                                    // Preserve SQLite semantics: comparing with NULL via = or != evaluates UNKNOWN/false
+                                    clauses.add("$col $whereOp NULL")
+                                }
+                                is Boolean -> {
+                                    clauses.add("$col $whereOp ?")
+                                    selectionArgsList.add(if (v) "1" else "0")
+                                }
+                                else -> {
+                                    clauses.add("$col $whereOp ?")
+                                    selectionArgsList.add(v.toString())
+                                }
+                            }
+                        } else {
+                            Log.w(TAG, "executeQuery: rejected invalid where op: $whereOp")
+                            return "[]"
+                        }
                     }
+                    selection = clauses.joinToString(" AND ")
                 }
-                selection = clauses.joinToString(" AND ")
             }
 
             var orderBy: String? = null
-            val order = json.optJSONObject("order")
-            if (order != null) {
-                val col = order.getString("col").uppercase()
+            if (json.has("order")) {
+                val order = json.get("order") as? JSONObject ?: return "[]"
+                if (!hasOnlyAllowedKeys(order, ORDER_KEYS)) {
+                    Log.w(TAG, "executeQuery: rejected unexpected key in order clause")
+                    return "[]"
+                }
+                val rawCol = if (order.has("col")) order.get("col") else return "[]"
+                if (rawCol !is String) return "[]"
+                val col = rawCol.uppercase()
                 if (!allowedCols.contains(col)) {
                     Log.w(TAG, "executeQuery: rejected unknown order column: $col")
                     return "[]"
                 }
-                val dir = order.optString("dir", "asc").uppercase()
+                val dir = if (order.has("dir")) {
+                    val rawDir = order.get("dir")
+                    if (rawDir !is String) return "[]"
+                    rawDir.uppercase()
+                } else {
+                    "ASC"
+                }
                 if (dir != "ASC" && dir != "DESC") {
                     Log.w(TAG, "executeQuery: rejected invalid order dir: $dir")
                     return "[]"
@@ -305,10 +545,10 @@ class AndroidDatabaseManager(private val context: Context) {
      * window; parity with desktop database.ts persistence model).
      */
     fun saveProjectFile(name: String, base64Content: String): Boolean {
+        val targetFile = mediaFilePath(name) ?: return false
+        val nonce = System.nanoTime()
+        val tmpFile = File(mediaDirectory, "${targetFile.name}.tmp.$nonce")
         return try {
-            val targetFile = mediaFilePath(name) ?: return false
-            val tmpFile = File(mediaDirectory, "${targetFile.name}.tmp")
-
             val cleanBase64 = if (base64Content.contains(",")) {
                 base64Content.substringAfter(",")
             } else {
@@ -323,15 +563,18 @@ class AndroidDatabaseManager(private val context: Context) {
 
             val bakFile = File(mediaDirectory, "${targetFile.name}.bak")
             if (targetFile.exists()) {
-                // Retain the last known good copy
+                // Copy (never move) existing targetFile to temp backup before replacing it
+                val bakTmpFile = File(mediaDirectory, "${targetFile.name}.bak.tmp.$nonce")
                 try {
+                    targetFile.copyTo(bakTmpFile, overwrite = true)
                     Files.move(
-                        targetFile.toPath(),
+                        bakTmpFile.toPath(),
                         bakFile.toPath(),
                         StandardCopyOption.REPLACE_EXISTING
                     )
                 } catch (e: Exception) {
-                    Log.w(TAG, "saveProjectFile: bak rotation failed for ${targetFile.name}", e)
+                    bakTmpFile.delete()
+                    Log.w(TAG, "saveProjectFile: bak copy failed for ${targetFile.name}", e)
                 }
             }
 
@@ -342,6 +585,7 @@ class AndroidDatabaseManager(private val context: Context) {
             )
             true
         } catch (e: Exception) {
+            tmpFile.delete()
             Log.e(TAG, "saveProjectFile failed for $name", e)
             false
         }
@@ -387,19 +631,19 @@ class AndroidDatabaseManager(private val context: Context) {
      * Remove project file from media directory and database
      */
     fun removeProjectFile(name: String): Boolean {
+        val file = mediaFilePath(name) ?: return false
         var removed = false
-        val file = mediaFilePath(name)
-        if (file != null && file.exists()) {
+        if (file.exists()) {
             removed = file.delete()
             File(mediaDirectory, "${file.name}.bak").delete()
         }
-        try {
+        val deletedRows = try {
             db.delete("PROJECTFILES", "MD5 = ?", arrayOf(name))
-            removed = true
         } catch (e: Exception) {
             Log.e(TAG, "removeProjectFile error for $name", e)
+            0
         }
-        return removed
+        return removed || deletedRows > 0
     }
 
     /**
@@ -436,10 +680,10 @@ class AndroidDatabaseManager(private val context: Context) {
      * json/thumbnail; exact match on USERSHAPES/USERBKGS md5/altmd5)
      */
     private fun isMediaInUse(filename: String): Boolean {
-        val pattern = "%$filename%"
+        val pattern = "%${escapeLike(filename)}%"
 
         db.rawQuery(
-            "SELECT 1 FROM PROJECTS WHERE (JSON LIKE ? OR THUMBNAIL LIKE ?) LIMIT 1",
+            "SELECT 1 FROM PROJECTS WHERE (JSON LIKE ? ESCAPE '\\' OR THUMBNAIL LIKE ? ESCAPE '\\') LIMIT 1",
             arrayOf(pattern, pattern)
         ).use { cursor ->
             if (cursor.moveToFirst()) return true

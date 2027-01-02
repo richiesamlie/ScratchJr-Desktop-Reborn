@@ -93,11 +93,12 @@ describe('file-backed media storage', () => {
         mgr.close();
     });
 
-    it('rejects traversal names', async () => {
+    it('rejects traversal names without falling back to PROJECTFILES', async () => {
         const mgr = new DatabaseManager(dbPath, undefined, sqlJs);
         mgr.setMediaDirectory(mediaDir);
-        expect(mgr.saveToProjectFiles('../escape.png', B64)).toBe(true); // falls back to DB
+        expect(mgr.saveToProjectFiles('../escape.png', B64)).toBe(false);
         expect(fs.existsSync(path.join(tmpDir, 'escape.png'))).toBe(false);
+        expect(mgr.query({ stmt: 'select count(*) as n from PROJECTFILES', values: [] })[0].n).toBe(0);
         expect(await mgr.readProjectFile('../../secret')).toBe(null);
         mgr.close();
     });

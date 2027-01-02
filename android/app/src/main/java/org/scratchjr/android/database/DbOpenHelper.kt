@@ -1,10 +1,22 @@
 package org.scratchjr.android.database
 
 import android.content.Context
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
 
-class DbOpenHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+private class PreserveCorruptDbErrorHandler : DatabaseErrorHandler {
+    override fun onCorruption(dbObj: SQLiteDatabase) {
+        Log.e(
+            "DbOpenHelper",
+            "Database corruption reported for ${dbObj.path}; preserving file for recovery/quarantine"
+        )
+    }
+}
+
+class DbOpenHelper(context: Context) :
+    SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION, PreserveCorruptDbErrorHandler()) {
 
     companion object {
         const val DATABASE_NAME = "scratchjr.db"

@@ -26,8 +26,9 @@ function flushSaveAndExit (type: string, err: unknown): void {
     process.stdout.write(entry + '\n');
     try {
         if (dataStore && dataStore.databaseManager) {
-            dataStore.databaseManager.flushPendingSave();
-            dataStore.databaseManager.save();
+            if (!dataStore.databaseManager.flushPendingSave()) {
+                dataStore.databaseManager.save();
+            }
         }
     } catch (_) { /* best-effort save */ }
     logFile.end(() => process.exit(1));
@@ -105,7 +106,10 @@ app.whenReady().then(async () => {
     await dataStore.getDatabaseManager();
     debugLog('Database eagerly initialized');
 
-    createWindow(dataStore);
+    const mainWin = createWindow(dataStore);
+    mainWin.webContents.once('did-finish-load', () => {
+        dataStore?.flushPendingDbRecovery();
+    });
 
     const fsMenu: MenuItemConstructorOptions[] = [
         {

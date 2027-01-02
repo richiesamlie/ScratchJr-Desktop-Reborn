@@ -59,6 +59,45 @@ function readBlobAsDataURL(blob) {
     });
 }
 
+/** @type {Record<string, string>} */
+const AUDIO_MIME_BY_EXT = {
+    mp3: 'audio/mp3',
+    wav: 'audio/wav',
+    webm: 'audio/webm',
+    ogg: 'audio/ogg',
+    m4a: 'audio/mp4',
+    aac: 'audio/mp4',
+};
+
+/**
+ * Validates that a relative path is safe to fetch from the app origin.
+ * Rejects empty strings, traversal, encoded separators/dots, backslashes,
+ * leading slashes, colons, and schemes.
+ * @param {string} p
+ * @returns {boolean}
+ */
+function isSafeRelativeAppPath(p) {
+    if (typeof p !== 'string') return false;
+    const trimmed = p.trim();
+    if (!trimmed) return false;
+    if (trimmed.includes('\0') || trimmed.includes('\\') || trimmed.includes('..') || trimmed.includes(':')) {
+        return false;
+    }
+    if (/%2e|%2f|%5c/i.test(trimmed)) return false;
+    let decoded;
+    try {
+        decoded = decodeURIComponent(trimmed);
+    } catch (_) {
+        return false;
+    }
+    if (decoded.includes('\0') || decoded.includes('\\') || decoded.includes('..') || decoded.includes(':')) {
+        return false;
+    }
+    if (trimmed.startsWith('/') || decoded.startsWith('/')) return false;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(decoded)) return false;
+    return true;
+}
+
 /**
  * Wraps a promise with a timeout.
  * @param {Promise<any>} promise
@@ -120,17 +159,19 @@ class TauriDesktopInterface {
             // Fall back to fetch below
         }
 
-        try {
-            const res = await fetch(filename);
-            if (res.ok) {
-                return await res.text();
+        let clean = typeof filename === 'string' ? filename.trim() : '';
+        while (clean.startsWith('./')) {
+            clean = clean.slice(2);
+        }
+        if (isSafeRelativeAppPath(clean)) {
+            try {
+                const res = await fetch('./' + clean);
+                if (res.ok) {
+                    return await res.text();
+                }
+            } catch (_) {
+                // Ignore fetch failure
             }
-            const res2 = await fetch('./' + filename);
-            if (res2.ok) {
-                return await res2.text();
-            }
-        } catch (_) {
-            // Ignore fetch failure
         }
 
         return '';
@@ -205,20 +246,39 @@ class TauriDesktopInterface {
             // Fall back to fetch below
         }
 
-        const cleanName = name.replace(/^\.\//, '').replace(/^\//, '');
-        const directRes = await fetch(cleanName).catch(function () { return null; });
-        if (directRes && directRes.ok) {
-            const blob = await directRes.blob();
-            return await readBlobAsDataURL(blob);
+        let cleanName = typeof name === 'string' ? name.trim() : '';
+        while (cleanName.startsWith('./')) {
+            cleanName = cleanName.slice(2);
+        }
+        if (!isSafeRelativeAppPath(cleanName) || !/\.(mp3|wav|webm|ogg|m4a|aac)$/i.test(cleanName)) {
+            return null;
+        }
+        const ext = (cleanName.split('.').pop() || '').toLowerCase();
+        const safeMime = AUDIO_MIME_BY_EXT[ext];
+        if (!safeMime) {
+            return null;
         }
 
-        const soundRes = await fetch(`sounds/${cleanName}`).catch(function () { return null; });
-        if (soundRes && soundRes.ok) {
-            const blob = await soundRes.blob();
-            return await readBlobAsDataURL(blob);
+        /** @param {Response | null} res */
+        async function responseToAudioDataUrl(res) {
+            if (!res || !res.ok) return null;
+            const contentType = res.headers && typeof res.headers.get === 'function'
+                ? (res.headers.get('content-type') || '').toLowerCase()
+                : '';
+            if (contentType.startsWith('text/html')) return null;
+            const blob = await res.blob();
+            const rawDataUrl = await readBlobAsDataURL(blob);
+            if (!rawDataUrl || !rawDataUrl.includes(',')) return null;
+            const b64 = rawDataUrl.slice(rawDataUrl.indexOf(',') + 1);
+            return `data:${safeMime};base64,${b64}`;
         }
 
-        return null;
+        const soundRes = await fetch(`./sounds/${cleanName}`).catch(function () { return null; });
+        const soundData = await responseToAudioDataUrl(soundRes);
+        if (soundData) return soundData;
+
+        const directRes = await fetch(`./${cleanName}`).catch(function () { return null; });
+        return await responseToAudioDataUrl(directRes);
     }
 
     // Audio recording and playback

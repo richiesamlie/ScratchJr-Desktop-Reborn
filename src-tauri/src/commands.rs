@@ -14,11 +14,12 @@ pub struct AppState {
 }
 
 fn parse_db_intent(raw: Value) -> Result<DbIntent, ()> {
-    if raw.is_string() {
-        serde_json::from_str(raw.as_str().unwrap_or_default()).map_err(|_| ())
+    let val = if let Some(s) = raw.as_str() {
+        serde_json::from_str::<Value>(s).map_err(|_| ())?
     } else {
-        serde_json::from_value(raw).map_err(|_| ())
-    }
+        raw
+    };
+    crate::db::parse_and_validate_intent(&val)
 }
 
 #[tauri::command]
@@ -30,7 +31,7 @@ pub fn database_stmt(state: State<'_, AppState>, raw: Value) -> i64 {
 
     match state.db.execute_stmt(intent) {
         Ok(res) => {
-            if !state.db.save_backup() {
+            if !state.db.save_backup_throttled() {
                 eprintln!("Warning: database backup failed after execute_stmt");
             }
             res
@@ -146,6 +147,74 @@ pub fn app_closed_acked(app: AppHandle, state: State<'_, AppState>) {
     app.exit(0);
 }
 
+const MAX_EXPORT_BYTES: usize = 50 * 1024 * 1024;
+const MAX_EXPORT_BASE64_LEN: usize = (MAX_EXPORT_BYTES / 3 + 1) * 4 + 4;
+
+fn is_windows_reserved_name(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn sanitize_export_filename(suggested_name: &str, ext: &str) -> String {
+    let cleaned: String = suggested_name
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let default_base = if ext.eq_ignore_ascii_case("png") {
+        "stage"
+    } else {
+        "project"
+    };
+    let ext_dot = format!(".{}", ext);
+    let mut base = if trimmed.is_empty() {
+        default_base.to_string()
+    } else {
+        trimmed.to_string()
+    };
+    if base.to_ascii_lowercase().ends_with(&ext_dot.to_ascii_lowercase()) {
+        let new_len = base.len().saturating_sub(ext_dot.len());
+        base.truncate(new_len);
+        base = base.trim().trim_matches(|c: char| c == '.' || c.is_whitespace()).to_string();
+        if base.is_empty() {
+            base = default_base.to_string();
+        }
+    }
+    let stem = base.split('.').next().unwrap_or(&base);
+    if is_windows_reserved_name(stem) {
+        base = format!("_{}", base);
+    }
+    format!("{}{}", base, ext_dot)
+}
+
 fn clean_base64_decode(raw: &str) -> Result<Vec<u8>, String> {
     let clean = if let Some(idx) = raw.find(";base64,") {
         &raw[idx + 8..]
@@ -159,13 +228,29 @@ fn clean_base64_decode(raw: &str) -> Result<Vec<u8>, String> {
         raw
     };
 
-    let sanitized: String = clean.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut sanitized = String::with_capacity(clean.len().min(MAX_EXPORT_BASE64_LEN + 1));
+    for c in clean.chars() {
+        if !c.is_whitespace() {
+            sanitized.push(c);
+            if sanitized.len() > MAX_EXPORT_BASE64_LEN {
+                return Err(format!("Export exceeds maximum allowed size of {} bytes", MAX_EXPORT_BYTES));
+            }
+        }
+    }
     let base64_err = match BASE64.decode(&sanitized) {
-        Ok(bytes) => return Ok(bytes),
+        Ok(bytes) => {
+            if bytes.len() > MAX_EXPORT_BYTES {
+                return Err(format!("Export exceeds maximum allowed size of {} bytes", MAX_EXPORT_BYTES));
+            }
+            return Ok(bytes);
+        }
         Err(e) => e,
     };
     use base64::engine::general_purpose::URL_SAFE;
     if let Ok(bytes) = URL_SAFE.decode(&sanitized) {
+        if bytes.len() > MAX_EXPORT_BYTES {
+            return Err(format!("Export exceeds maximum allowed size of {} bytes", MAX_EXPORT_BYTES));
+        }
         return Ok(bytes);
     }
     Err(format!("Base64 decode error: {base64_err}"))
@@ -173,42 +258,40 @@ fn clean_base64_decode(raw: &str) -> Result<Vec<u8>, String> {
 
 async fn save_file_helper(
     app: AppHandle,
-    data: &str,
-    suggested_name: &str,
-    ext: &str,
-    filter_label: &str,
+    data: String,
+    suggested_name: String,
+    ext: &'static str,
+    filter_label: &'static str,
 ) -> Result<Option<String>, String> {
-    let clean_name = suggested_name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let ext_dot = format!(".{}", ext);
-    let default_file = if clean_name.to_ascii_lowercase().ends_with(&ext_dot) {
-        clean_name
-    } else {
-        format!("{}{}", clean_name, ext_dot)
-    };
+    let default_file = sanitize_export_filename(&suggested_name, ext);
 
-    let file_path = if let Some(w) = app.get_webview_window("main") {
-        app.dialog()
-            .file()
-            .set_parent(&w)
-            .add_filter(filter_label, &[ext])
-            .set_file_name(&default_file)
-            .blocking_save_file()
-    } else {
-        app.dialog()
-            .file()
-            .add_filter(filter_label, &[ext])
-            .set_file_name(&default_file)
-            .blocking_save_file()
-    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = clean_base64_decode(&data)?;
+        let file_path = if let Some(w) = app.get_webview_window("main") {
+            app.dialog()
+                .file()
+                .set_parent(&w)
+                .add_filter(filter_label, &[ext])
+                .set_file_name(&default_file)
+                .blocking_save_file()
+        } else {
+            app.dialog()
+                .file()
+                .add_filter(filter_label, &[ext])
+                .set_file_name(&default_file)
+                .blocking_save_file()
+        };
 
-    if let Some(path) = file_path {
-        let path_buf = path.into_path().map_err(|e| e.to_string())?;
-        let bytes = clean_base64_decode(data)?;
-        fs::write(&path_buf, bytes).map_err(|e| e.to_string())?;
-        Ok(Some(path_buf.to_string_lossy().to_string()))
-    } else {
-        Ok(None)
-    }
+        if let Some(path) = file_path {
+            let path_buf = path.into_path().map_err(|e| e.to_string())?;
+            fs::write(&path_buf, bytes).map_err(|e| e.to_string())?;
+            Ok(Some(path_buf.to_string_lossy().to_string()))
+        } else {
+            Ok(None)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn validate_png_data_url(data_url: &str) -> Result<&str, String> {
@@ -223,13 +306,13 @@ pub async fn save_sjr_file(app: AppHandle, data_b64: String, suggested_name: Str
     if data_b64.trim().is_empty() {
         return Ok(None);
     }
-    save_file_helper(app, &data_b64, &suggested_name, "sjr", "ScratchJr Project (*.sjr)").await
+    save_file_helper(app, data_b64, suggested_name, "sjr", "ScratchJr Project (*.sjr)").await
 }
 
 #[tauri::command]
 pub async fn save_stage_png(app: AppHandle, data_url: String, suggested_name: String) -> Result<Option<String>, String> {
-    let b64 = validate_png_data_url(&data_url)?;
-    save_file_helper(app, b64, &suggested_name, "png", "PNG Image (*.png)").await
+    let b64 = validate_png_data_url(&data_url)?.to_string();
+    save_file_helper(app, b64, suggested_name, "png", "PNG Image (*.png)").await
 }
 
 #[cfg(test)]
@@ -269,5 +352,20 @@ mod tests {
         assert!(validate_png_data_url("data:image/jpeg;base64,abc").is_err());
         assert!(validate_png_data_url("data:image/png;base64,   ").is_err());
         assert!(validate_png_data_url("iVBORw0KGgo=").is_err());
+    }
+
+    #[test]
+    fn test_sanitize_export_filename_hardened() {
+        assert_eq!(sanitize_export_filename("CON", "sjr"), "_CON.sjr");
+        assert_eq!(sanitize_export_filename("lpt1.txt", "png"), "_lpt1.txt.png");
+        assert_eq!(sanitize_export_filename("..  my\x00proj.. .", "sjr"), "myproj.sjr");
+        assert_eq!(sanitize_export_filename("   ...  ", "png"), "stage.png");
+        assert_eq!(sanitize_export_filename("cool.SJR", "sjr"), "cool.sjr");
+    }
+
+    #[test]
+    fn test_clean_base64_decode_enforces_max_size() {
+        let oversized = "A".repeat(MAX_EXPORT_BASE64_LEN + 4);
+        assert!(clean_base64_decode(&oversized).is_err());
     }
 }

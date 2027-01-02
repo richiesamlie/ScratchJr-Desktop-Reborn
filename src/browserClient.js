@@ -233,6 +233,135 @@ function md5(str) {
         });
     }
 
+    /** @param {string} storeName */
+    function defaultIdbGetAllKeys(storeName) {
+        return openIdb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+                var tx = db.transaction(storeName, 'readonly');
+                var store = tx.objectStore(storeName);
+                var req = store.getAllKeys();
+                req.onsuccess = function () { resolve(req.result || []); };
+                req.onerror = function () { reject(req.error); };
+            });
+        });
+    }
+
+/**
+ * Validates that a relative path is safe to fetch from the app origin.
+ * Rejects empty strings, traversal, backslashes, leading slashes, colons, and schemes.
+ * @param {string} p
+ * @returns {boolean}
+ */
+function isSafeRelativeAppPath(p) {
+    if (typeof p !== 'string') return false;
+    var trimmed = p.trim();
+    if (!trimmed) return false;
+    if (trimmed.indexOf('\0') !== -1 || trimmed.indexOf('\\') !== -1 || trimmed.indexOf('..') !== -1 || trimmed.indexOf(':') !== -1) {
+        return false;
+    }
+    if (/%2e|%2f|%5c/i.test(trimmed)) return false;
+    var decoded;
+    try {
+        decoded = decodeURIComponent(trimmed);
+    } catch (_) {
+        return false;
+    }
+    if (decoded.indexOf('\0') !== -1 || decoded.indexOf('\\') !== -1 || decoded.indexOf('..') !== -1 || decoded.indexOf(':') !== -1) {
+        return false;
+    }
+    if (trimmed.charAt(0) === '/' || decoded.charAt(0) === '/') return false;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(decoded)) return false;
+    return true;
+}
+
+/**
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isSafeMediaBasename(name) {
+    if (typeof name !== 'string' || !name) return false;
+    if (name === '.' || name === '..') return false;
+    if (name.indexOf('/') !== -1 || name.indexOf('\\') !== -1 || name.indexOf('..') !== -1 || name.indexOf('\0') !== -1) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeLike(value) {
+    return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+var MAX_EXPORT_BYTES = 50 * 1024 * 1024;
+var MAX_EXPORT_BASE64_LEN = Math.ceil(MAX_EXPORT_BYTES / 3) * 4 + 4;
+var WINDOWS_RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+/** @type {Record<string, string>} */
+var AUDIO_MIME_BY_EXT = {
+    mp3: 'audio/mp3',
+    wav: 'audio/wav',
+    webm: 'audio/webm',
+    ogg: 'audio/ogg',
+    m4a: 'audio/mp4',
+    aac: 'audio/mp4',
+};
+
+/**
+ * @param {string | undefined} rawName
+ * @param {string} defaultBase
+ * @param {string} ext
+ * @returns {string}
+ */
+function sanitizeExportFilename(rawName, defaultBase, ext) {
+    var cleaned = String(rawName || '')
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .replace(/[/\\?%*:|"<>]/g, '_')
+        .trim()
+        .replace(/^[.\s]+|[.\s]+$/g, '');
+    var extDot = ext.charAt(0) === '.' ? ext : ('.' + ext);
+    var base = cleaned || defaultBase;
+    if (base.toLowerCase().endsWith(extDot.toLowerCase())) {
+        base = base.slice(0, -extDot.length).trim().replace(/^[.\s]+|[.\s]+$/g, '') || defaultBase;
+    }
+    var stem = base.split('.')[0];
+    if (WINDOWS_RESERVED_NAMES.test(stem)) {
+        base = '_' + base;
+    }
+    return base + extDot;
+}
+
+/**
+ * @param {string} raw
+ * @returns {Uint8Array<ArrayBuffer> | null}
+ */
+function decodeBoundedBase64Bytes(raw) {
+    if (typeof raw !== 'string') return null;
+    var chunks = [];
+    var nonWsLen = 0;
+    for (var idx = 0; idx < raw.length; idx++) {
+        var ch = raw.charCodeAt(idx);
+        if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12 || ch === 11) {
+            continue;
+        }
+        nonWsLen++;
+        if (nonWsLen > MAX_EXPORT_BASE64_LEN) return null;
+        chunks.push(raw.charAt(idx));
+    }
+    if (nonWsLen === 0 || nonWsLen % 4 !== 0) return null;
+    var compact = chunks.join('');
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) return null;
+    var bin = atob(compact);
+    if (bin.length > MAX_EXPORT_BYTES) return null;
+    var bytes = new Uint8Array(new ArrayBuffer(bin.length));
+    for (var i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+}
+
 /**
  * Factory creating an isolated browser/PWA host client instance.
  * Accepts optional dependency overrides for deterministic unit testing.
@@ -240,6 +369,7 @@ function md5(str) {
  *   idbGet?: (storeName: string, key: string) => Promise<any>,
  *   idbPut?: (storeName: string, key: string, val: any) => Promise<any>,
  *   idbDelete?: (storeName: string, key: string) => Promise<any>,
+ *   idbGetAllKeys?: (storeName: string) => Promise<any[]>,
  *   initSqlJs?: (opts: any) => Promise<any>,
  *   registerWindowListeners?: boolean
  * }} [options]
@@ -249,6 +379,7 @@ function createBrowserClient(options) {
     var idbGet = opts.idbGet || defaultIdbGet;
     var idbPut = opts.idbPut || defaultIdbPut;
     var idbDelete = opts.idbDelete || defaultIdbDelete;
+    var idbGetAllKeys = opts.idbGetAllKeys || defaultIdbGetAllKeys;
 
     // ---- In-Memory Media LRU Cache ----
     // Avoids repetitive IndexedDB roundtrips for active sprite costumes and sound effects
@@ -380,14 +511,14 @@ function createBrowserClient(options) {
                 console.warn('[browserClient] navigator.locks error:', err);
                 if (!settled) {
                     settled = true;
-                    resolve(true);
+                    resolve(false);
                 }
             });
 
             setTimeout(function () {
                 if (!settled) {
                     settled = true;
-                    resolve(true);
+                    resolve(false);
                 }
             }, 600);
         });
@@ -397,11 +528,41 @@ function createBrowserClient(options) {
     /** @type {any} */
     var sqlDb = null;
     /** @type {any} */
+    var sqlModule = null;
+    /** @type {any} */
     var dbInitPromise = null;
     /** @type {any} */
     var dbSaveTimer = null;
     /** @type {Promise<any> | null} */
     var pendingDbSavePromise = null;
+    /** @type {Uint8Array | null} */
+    var lastHealthyDbBytes = null;
+    var dbDirtySinceBackup = false;
+    /** @type {Promise<any>} */
+    var leaveInFlight = Promise.resolve();
+
+    /** @param {any} db */
+    function checkSqlDbIntegrity(db) {
+        try {
+            var res = db.exec('PRAGMA integrity_check;');
+            if (!res || res.length === 0) return false;
+            var rows = res[0].values;
+            if (!rows || rows.length === 0) return false;
+            return String(rows[0][0]).toLowerCase() === 'ok';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function enterReadOnlyMode() {
+        hasExclusiveLock = false;
+        if (releaseExclusiveLock) {
+            var rel = releaseExclusiveLock;
+            releaseExclusiveLock = null;
+            rel();
+        }
+        showMultiTabNotice();
+    }
 
     function doActualDbSave() {
         pendingDbSavePromise = null;
@@ -412,7 +573,19 @@ function createBrowserClient(options) {
         }
         try {
             var data = sqlDb.export();
-            return idbPut(STORE_SQLITE, 'db_bytes', data).catch(function (/** @type {any} */ e) {
+            var backupStep = Promise.resolve();
+            if (dbDirtySinceBackup && lastHealthyDbBytes && lastHealthyDbBytes.length > 0) {
+                var backupCopy = lastHealthyDbBytes;
+                dbDirtySinceBackup = false;
+                backupStep = idbPut(STORE_SQLITE, 'db_bytes_bak', backupCopy).catch(function (/** @type {any} */ e) {
+                    console.warn('[browserClient] IndexedDB rolling backup failed:', e);
+                });
+            }
+            return backupStep.then(function () {
+                return idbPut(STORE_SQLITE, 'db_bytes', data).then(function () {
+                    lastHealthyDbBytes = data;
+                });
+            }).catch(function (/** @type {any} */ e) {
                 console.error('[browserClient] IndexedDB save failed:', e);
             });
         } catch (err) {
@@ -446,17 +619,66 @@ function createBrowserClient(options) {
 
     // Flush database immediately when navigating away or switching tabs
     function onLeave() {
-        return flushDbSave(true).finally(function () {
+        var p = flushDbSave(true).finally(function () {
             if (releaseExclusiveLock) {
+                hasExclusiveLock = false;
                 var rel = releaseExclusiveLock;
                 releaseExclusiveLock = null;
                 rel();
             }
         });
+        leaveInFlight = p;
+        return p;
     }
+
+    function handleBfcacheRestore() {
+        return leaveInFlight.catch(function () {}).then(function () {
+            return acquireWebLock();
+        }).then(function (acquired) {
+            if (!acquired) {
+                enterReadOnlyMode();
+                return false;
+            }
+            if (!sqlModule) {
+                enterReadOnlyMode();
+                return false;
+            }
+            return idbGet(STORE_SQLITE, 'db_bytes').then(function (savedBytes) {
+                if (savedBytes && savedBytes.length > 0) {
+                    var candidate = new sqlModule.Database(new Uint8Array(savedBytes));
+                    if (!checkSqlDbIntegrity(candidate)) {
+                        if (typeof candidate.close === 'function') candidate.close();
+                        throw new Error('PRAGMA integrity_check failed on bfcache restore');
+                    }
+                    if (sqlDb && typeof sqlDb.close === 'function') {
+                        try { sqlDb.close(); } catch (_) { /* ignore */ }
+                    }
+                    sqlDb = candidate;
+                    lastHealthyDbBytes = new Uint8Array(savedBytes);
+                } else {
+                    lastHealthyDbBytes = null;
+                }
+                mediaCache.clear();
+                hasExclusiveLock = true;
+                var banner = typeof document !== 'undefined' ? document.getElementById('scratchjr_multitab_notice') : null;
+                if (banner) banner.remove();
+                return true;
+            }).catch(function (err) {
+                console.warn('[browserClient] Failed to reload DB on bfcache restore; staying read-only:', err);
+                enterReadOnlyMode();
+                return false;
+            });
+        });
+    }
+
     if (typeof window !== 'undefined' && opts.registerWindowListeners !== false) {
         window.addEventListener('beforeunload', onLeave);
         window.addEventListener('pagehide', onLeave);
+        window.addEventListener('pageshow', function (/** @type {PageTransitionEvent} */ event) {
+            if (event && event.persisted && !hasExclusiveLock) {
+                handleBfcacheRestore();
+            }
+        });
         document.addEventListener('visibilitychange', function () {
             if (document.visibilityState === 'hidden') {
                 flushDbSave(true);
@@ -491,77 +713,127 @@ function createBrowserClient(options) {
                     };
                     var sqlInit = opts.initSqlJs || (typeof window !== 'undefined' ? /** @type {any} */ (window).initSqlJs : undefined);
                     sqlInit({ locateFile: locateWasm }).then(function (/** @type {any} */ SQL) {
+                        sqlModule = SQL;
                         if (typeof window !== 'undefined') {
                             /** @type {any} */ (window).SQL = SQL;
                         }
-                        idbGet(STORE_SQLITE, 'db_bytes').then(function (savedBytes) {
-                            if (savedBytes && savedBytes.length > 0) {
-                                try {
-                                    sqlDb = new SQL.Database(new Uint8Array(savedBytes));
-                                } catch (e) {
-                                    console.warn('[browserClient] Saved database corrupt, quarantining and creating fresh DB:', e);
-                                    if (hasExclusiveLock) {
-                                        var corruptKey = 'db_bytes_corrupt_' + Date.now();
-                                        idbPut(STORE_SQLITE, corruptKey, savedBytes).catch(function (err) {
-                                            console.error('[browserClient] Failed to quarantine corrupt DB:', err);
+                        return idbGet(STORE_SQLITE, 'db_bytes').then(function (savedBytes) {
+                            /** @returns {Promise<void>} */
+                            function openOrRecover() {
+                                if (savedBytes && savedBytes.length > 0) {
+                                    try {
+                                        var candidate = new SQL.Database(new Uint8Array(savedBytes));
+                                        if (!checkSqlDbIntegrity(candidate)) {
+                                            if (typeof candidate.close === 'function') candidate.close();
+                                            throw new Error('PRAGMA integrity_check failed');
+                                        }
+                                        sqlDb = candidate;
+                                        lastHealthyDbBytes = new Uint8Array(savedBytes);
+                                        return Promise.resolve();
+                                    } catch (e) {
+                                        console.warn('[browserClient] Saved database corrupt, attempting quarantine and backup recovery:', e);
+                                        var quarantineFailed = false;
+                                        var quarantinePromise = hasExclusiveLock
+                                            ? idbPut(STORE_SQLITE, 'db_bytes_corrupt_' + Date.now(), savedBytes).catch(function (err) {
+                                                quarantineFailed = true;
+                                                console.error('[browserClient] Failed to quarantine corrupt DB:', err);
+                                            })
+                                            : Promise.resolve();
+                                        return quarantinePromise.then(function () {
+                                            return idbGet(STORE_SQLITE, 'db_bytes_bak').then(function (bakBytes) {
+                                                if (bakBytes && bakBytes.length > 0) {
+                                                    try {
+                                                        var bakDb = new SQL.Database(new Uint8Array(bakBytes));
+                                                        if (checkSqlDbIntegrity(bakDb)) {
+                                                            sqlDb = bakDb;
+                                                            lastHealthyDbBytes = new Uint8Array(bakBytes);
+                                                            console.warn('[browserClient] Recovered database from db_bytes_bak');
+                                                            return;
+                                                        }
+                                                        if (typeof bakDb.close === 'function') bakDb.close();
+                                                    } catch (bakErr) {
+                                                        console.warn('[browserClient] Backup recovery failed:', bakErr);
+                                                    }
+                                                }
+                                                if (quarantineFailed) {
+                                                    console.error('[browserClient] Quarantine failed and no valid backup; entering read-only mode to protect stored data');
+                                                    enterReadOnlyMode();
+                                                }
+                                                sqlDb = new SQL.Database();
+                                            }).catch(function (bakReadErr) {
+                                                console.error('[browserClient] Failed to read db_bytes_bak; entering read-only mode:', bakReadErr);
+                                                enterReadOnlyMode();
+                                                sqlDb = new SQL.Database();
+                                            });
                                         });
                                     }
-                                    sqlDb = new SQL.Database();
                                 }
-                            } else {
                                 sqlDb = new SQL.Database();
+                                return Promise.resolve();
                             }
 
-                        // Run standard table initialization
-                        sqlDb.run(
-                            'CREATE TABLE IF NOT EXISTS PROJECTS ('
-                            + 'ID INTEGER PRIMARY KEY AUTOINCREMENT, '
-                            + 'CTIME DATETIME DEFAULT CURRENT_TIMESTAMP, MTIME TEXT, ALTMD5 TEXT, POS INTEGER, '
-                            + 'NAME TEXT, JSON TEXT, THUMBNAIL TEXT, OWNER TEXT, '
-                            + 'GALLERY TEXT, DELETED TEXT DEFAULT \'NO\', VERSION TEXT, ISGIFT INTEGER DEFAULT 0);'
-                        );
-                        sqlDb.run(
-                            'CREATE TABLE IF NOT EXISTS USERSHAPES ('
-                            + 'ID INTEGER PRIMARY KEY AUTOINCREMENT, '
-                            + 'CTIME DATETIME DEFAULT CURRENT_TIMESTAMP, MD5 TEXT, ALTMD5 TEXT, WIDTH TEXT, HEIGHT TEXT, '
-                            + 'EXT TEXT, NAME TEXT, OWNER TEXT, SCALE TEXT, VERSION TEXT);'
-                        );
-                        sqlDb.run(
-                            'CREATE TABLE IF NOT EXISTS USERBKGS ('
-                            + 'ID INTEGER PRIMARY KEY AUTOINCREMENT, '
-                            + 'CTIME DATETIME DEFAULT CURRENT_TIMESTAMP, MD5 TEXT, ALTMD5 TEXT, WIDTH TEXT, HEIGHT TEXT, '
-                            + 'EXT TEXT, OWNER TEXT, VERSION TEXT);'
-                        );
-                        sqlDb.run(
-                            'CREATE TABLE IF NOT EXISTS PROJECTFILES ('
-                            + 'MD5 TEXT PRIMARY KEY, CONTENTS TEXT);'
-                        );
+                            return openOrRecover().then(function () {
+                                // Run standard table initialization
+                                sqlDb.run(
+                                    'CREATE TABLE IF NOT EXISTS PROJECTS ('
+                                    + 'ID INTEGER PRIMARY KEY AUTOINCREMENT, '
+                                    + 'CTIME DATETIME DEFAULT CURRENT_TIMESTAMP, MTIME TEXT, ALTMD5 TEXT, POS INTEGER, '
+                                    + 'NAME TEXT, JSON TEXT, THUMBNAIL TEXT, OWNER TEXT, '
+                                    + 'GALLERY TEXT, DELETED TEXT DEFAULT \'NO\', VERSION TEXT, ISGIFT INTEGER DEFAULT 0);'
+                                );
+                                sqlDb.run(
+                                    'CREATE TABLE IF NOT EXISTS USERSHAPES ('
+                                    + 'ID INTEGER PRIMARY KEY AUTOINCREMENT, '
+                                    + 'CTIME DATETIME DEFAULT CURRENT_TIMESTAMP, MD5 TEXT, ALTMD5 TEXT, WIDTH TEXT, HEIGHT TEXT, '
+                                    + 'EXT TEXT, NAME TEXT, OWNER TEXT, SCALE TEXT, VERSION TEXT);'
+                                );
+                                sqlDb.run(
+                                    'CREATE TABLE IF NOT EXISTS USERBKGS ('
+                                    + 'ID INTEGER PRIMARY KEY AUTOINCREMENT, '
+                                    + 'CTIME DATETIME DEFAULT CURRENT_TIMESTAMP, MD5 TEXT, ALTMD5 TEXT, WIDTH TEXT, HEIGHT TEXT, '
+                                    + 'EXT TEXT, OWNER TEXT, VERSION TEXT);'
+                                );
+                                sqlDb.run(
+                                    'CREATE TABLE IF NOT EXISTS PROJECTFILES ('
+                                    + 'MD5 TEXT PRIMARY KEY, CONTENTS TEXT);'
+                                );
 
-                        flushDbSave(true).then(function () {
+                                if (!hasExclusiveLock) {
+                                    resolve(sqlDb);
+                                    return;
+                                }
+                                return flushDbSave(true).then(function () {
+                                    resolve(sqlDb);
+                                });
+                            });
+                        }, function (err) {
+                            console.error('[browserClient] IDB load error; entering read-only mode to protect stored data:', err);
+                            enterReadOnlyMode();
+                            sqlDb = new SQL.Database();
                             resolve(sqlDb);
                         });
-                    }).catch(function (err) {
-                        console.error('[browserClient] IDB load error:', err);
-                        sqlDb = new SQL.Database();
-                        resolve(sqlDb);
-                    });
-                }).catch(reject);
-            }
+                    }).catch(reject);
+                }
 
-            if (typeof opts.initSqlJs === 'function' || (typeof window !== 'undefined' && typeof (/** @type {any} */ (window).initSqlJs) === 'function')) {
-                loadSqlEngine();
-            } else {
-                var checkInterval = setInterval(function () {
-                    if (typeof opts.initSqlJs === 'function' || (typeof window !== 'undefined' && typeof (/** @type {any} */ (window).initSqlJs) === 'function')) {
-                        clearInterval(checkInterval);
-                        loadSqlEngine();
-                    }
-                }, 20);
-            }
+                if (typeof opts.initSqlJs === 'function' || (typeof window !== 'undefined' && typeof (/** @type {any} */ (window).initSqlJs) === 'function')) {
+                    loadSqlEngine();
+                } else {
+                    var attempts = 0;
+                    var maxAttempts = 250; // 5 seconds max
+                    var checkInterval = setInterval(function () {
+                        if (typeof opts.initSqlJs === 'function' || (typeof window !== 'undefined' && typeof (/** @type {any} */ (window).initSqlJs) === 'function')) {
+                            clearInterval(checkInterval);
+                            loadSqlEngine();
+                        } else if (++attempts >= maxAttempts) {
+                            clearInterval(checkInterval);
+                            reject(new Error('initSqlJs failed to load within timeout'));
+                        }
+                    }, 20);
+                }
+            });
         });
-    });
-    return dbInitPromise;
-}
+        return dbInitPromise;
+    }
 
     // Canonical database schema allowlist mirroring src/lib/db-intents.ts
     var ALLOWED_TABLES = {
@@ -581,6 +853,8 @@ function createBrowserClient(options) {
     var OPS = ['select', 'insert', 'update', 'delete'];
     var SELECT_KEYS = ['op', 'table', 'items', 'where', 'order'];
     var WRITE_KEYS = ['op', 'table', 'row', 'id'];
+    var WHERE_KEYS = ['col', 'op', 'value'];
+    var ORDER_KEYS = ['col', 'dir'];
 
     /**
      * @param {any} v
@@ -590,14 +864,22 @@ function createBrowserClient(options) {
         return v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
     }
 
+    /**
+     * @param {any} v
+     * @returns {boolean}
+     */
+    function isDbId(v) {
+        return typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
+    }
+
     // SQL Intent statement/query composer (hardened to match src/lib/db-intents.ts)
     /** @param {any} intent */
     function executeIntent(intent) {
         return initDatabase().then(function (/** @type {any} */ db) {
-            /** @param {string} msg */
-            function validationError(msg) {
+            /** @param {string} msg @param {number} [code] */
+            function validationError(msg, code) {
                 var err = /** @type {any} */ (new Error(msg));
-                err.code = -2;
+                err.code = code !== undefined ? code : -2;
                 return err;
             }
 
@@ -637,6 +919,9 @@ function createBrowserClient(options) {
             }
 
             if (op === 'insert') {
+                if ('id' in intent && intent.id !== undefined) {
+                    throw validationError('insert does not accept id');
+                }
                 var row = intent.row;
                 if (!row || typeof row !== 'object' || Array.isArray(row)) {
                     throw validationError('insert requires row');
@@ -651,12 +936,16 @@ function createBrowserClient(options) {
                         throw validationError('insert values must be primitives');
                     }
                 }
+                if (!hasExclusiveLock) {
+                    throw validationError('read-only secondary tab', -1);
+                }
                 var placeholders = cols.map(function () { return '?'; }).join(', ');
                 var values = cols.map(function (c) { return row[c]; });
                 var sql = 'INSERT INTO ' + tableName + ' (' + cols.join(', ') + ') VALUES (' + placeholders + ')';
                 db.run(sql, values);
                 var res = db.exec('SELECT last_insert_rowid() AS id');
                 var insertId = res[0].values[0][0];
+                dbDirtySinceBackup = true;
                 flushDbSave();
                 return Promise.resolve(insertId);
             }
@@ -671,13 +960,16 @@ function createBrowserClient(options) {
                     throw validationError('update requires at least one column');
                 }
                 assertColumns(updateCols, 'update');
-                if (!isDbPrimitive(intent.id)) {
-                    throw validationError('update requires id');
+                if (!isDbId(intent.id)) {
+                    throw validationError('update requires string or numeric id');
                 }
                 for (var ui = 0; ui < updateCols.length; ui++) {
                     if (!isDbPrimitive(updateRow[updateCols[ui]])) {
                         throw validationError('update values must be primitives');
                     }
+                }
+                if (!hasExclusiveLock) {
+                    throw validationError('read-only secondary tab', -1);
                 }
                 var setClauses = updateCols.map(function (c) { return c + ' = ?'; }).join(', ');
                 var setVals = updateCols.map(function (c) { return updateRow[c]; });
@@ -686,17 +978,25 @@ function createBrowserClient(options) {
                 var updateSql = 'UPDATE ' + tableName + ' SET ' + setClauses + ' WHERE id = ?';
                 db.run(updateSql, setVals);
                 var updatedRows = db.getRowsModified();
+                dbDirtySinceBackup = true;
                 flushDbSave();
                 return Promise.resolve(updatedRows);
             }
 
             if (op === 'delete') {
-                if (!isDbPrimitive(intent.id)) {
-                    throw validationError('delete requires id');
+                if ('row' in intent && intent.row !== undefined) {
+                    throw validationError('delete does not accept row');
+                }
+                if (!isDbId(intent.id)) {
+                    throw validationError('delete requires string or numeric id');
+                }
+                if (!hasExclusiveLock) {
+                    throw validationError('read-only secondary tab', -1);
                 }
                 var delSql = 'DELETE FROM ' + tableName + ' WHERE id = ?';
                 db.run(delSql, [intent.id]);
                 var deletedRows = db.getRowsModified();
+                dbDirtySinceBackup = true;
                 flushDbSave();
                 return Promise.resolve(deletedRows);
             }
@@ -707,8 +1007,13 @@ function createBrowserClient(options) {
                     if (!Array.isArray(intent.items)) {
                         throw validationError('items must be an array');
                     }
+                    for (var ii = 0; ii < intent.items.length; ii++) {
+                        if (typeof intent.items[ii] !== 'string') {
+                            throw validationError('items entries must be strings');
+                        }
+                    }
                     assertColumns(intent.items, 'items');
-                    items = intent.items.join(', ');
+                    items = intent.items.length > 0 ? intent.items.join(', ') : '*';
                 }
 
                 /** @type {string[]} */
@@ -721,8 +1026,17 @@ function createBrowserClient(options) {
                     }
                     for (var wi = 0; wi < intent.where.length; wi++) {
                         var w = intent.where[wi];
-                        if (!w || typeof w !== 'object' || Array.isArray(w) || allowedCols.indexOf(w.col) === -1) {
-                            throw validationError('unknown where column on ' + table + ': ' + String(w && w.col));
+                        if (!w || typeof w !== 'object' || Array.isArray(w)) {
+                            throw validationError('where clause must be an object');
+                        }
+                        var wKeys = Object.keys(w);
+                        for (var wki = 0; wki < wKeys.length; wki++) {
+                            if (WHERE_KEYS.indexOf(wKeys[wki]) === -1) {
+                                throw validationError('unexpected key in where clause: ' + wKeys[wki]);
+                            }
+                        }
+                        if (typeof w.col !== 'string' || allowedCols.indexOf(w.col) === -1) {
+                            throw validationError('unknown where column on ' + table + ': ' + String(w.col));
                         }
                         if (ALLOWED_WHERE_OPS.indexOf(w.op) === -1) {
                             throw validationError('bad where op: ' + String(w.op));
@@ -749,7 +1063,16 @@ function createBrowserClient(options) {
 
                 if (intent.order !== undefined) {
                     var orderObj = intent.order;
-                    if (!orderObj || typeof orderObj !== 'object' || Array.isArray(orderObj) || allowedCols.indexOf(String(orderObj.col)) === -1) {
+                    if (!orderObj || typeof orderObj !== 'object' || Array.isArray(orderObj)) {
+                        throw validationError('order must be an object');
+                    }
+                    var oKeys = Object.keys(orderObj);
+                    for (var oki = 0; oki < oKeys.length; oki++) {
+                        if (ORDER_KEYS.indexOf(oKeys[oki]) === -1) {
+                            throw validationError('unexpected key in order clause: ' + oKeys[oki]);
+                        }
+                    }
+                    if (typeof orderObj.col !== 'string' || allowedCols.indexOf(orderObj.col) === -1) {
                         throw validationError('unknown order column on ' + table);
                     }
                     var dir = orderObj.dir === undefined ? 'asc' : orderObj.dir;
@@ -820,6 +1143,7 @@ function createBrowserClient(options) {
                 }
                 return executeIntent(intent).catch(function (/** @type {any} */ e) {
                     console.error('[browserClient] database_stmt error:', e);
+                    if (e && e.code === -1) return -1;
                     return (e && e.code === -2) ? -2 : -3;
                 });
             } catch (err) {
@@ -854,14 +1178,16 @@ function createBrowserClient(options) {
         },
 
         io_gettextresource: function (/** @type {string} */ filename) {
-            return fetch(filename)
+            var clean = typeof filename === 'string' ? filename.trim() : '';
+            while (clean.indexOf('./') === 0) {
+                clean = clean.slice(2);
+            }
+            if (!isSafeRelativeAppPath(clean)) {
+                return Promise.resolve('');
+            }
+            return fetch('./' + clean)
                 .then(function (res) {
-                    if (!res.ok) {
-                        return fetch('./' + filename).then(function (res2) {
-                            if (!res2.ok) return '';
-                            return res2.text();
-                        }).catch(function () { return ''; });
-                    }
+                    if (!res.ok) return '';
                     return res.text();
                 })
                 .catch(function () {
@@ -875,15 +1201,18 @@ function createBrowserClient(options) {
 
         // ---- In-Memory Media LRU Cache ----
         // Avoids repetitive IndexedDB roundtrips for active sprite costumes and sound effects
-        // (Mirrors the MediaCache.kt architecture used on Android)
+        // (Mirrors the MediaCache.kt LRU architecture used on Android)
         // ---- Virtual File & Media I/O (with In-Memory LRU Cache) ----
         io_setfile: function (/** @type {string} */ name, /** @type {string} */ contents) {
-            putMediaCache(name, contents);
-            if (!hasExclusiveLock) return Promise.resolve(name);
-            return idbPut(STORE_MEDIA, name, contents);
+            if (!hasExclusiveLock || !isSafeMediaBasename(name)) return Promise.resolve(null);
+            return idbPut(STORE_MEDIA, name, contents).then(function () {
+                putMediaCache(name, contents);
+                return name;
+            });
         },
 
         io_getfile: function (/** @type {string} */ name) {
+            if (!isSafeMediaBasename(name)) return Promise.resolve('');
             var inMem = getMediaCache(name);
             if (inMem !== null) {
                 return Promise.resolve(inMem);
@@ -896,21 +1225,111 @@ function createBrowserClient(options) {
         },
 
         io_remove: function (/** @type {string} */ name) {
-            removeMediaCache(name);
-            if (!hasExclusiveLock) return Promise.resolve(undefined);
-            if (sqlDb) {
-                try {
-                    sqlDb.run('DELETE FROM PROJECTFILES WHERE MD5 = ?', [name]);
-                    flushDbSave();
-                } catch (_) {
-                    /* ignore sqlite delete error */
+            if (!hasExclusiveLock || !isSafeMediaBasename(name)) return Promise.resolve(false);
+            return idbDelete(STORE_MEDIA, name).then(function () {
+                removeMediaCache(name);
+                if (sqlDb) {
+                    try {
+                        sqlDb.run('DELETE FROM PROJECTFILES WHERE MD5 = ?', [name]);
+                        dbDirtySinceBackup = true;
+                        flushDbSave();
+                    } catch (_) {
+                        /* ignore sqlite delete error */
+                    }
                 }
-            }
-            return idbDelete(STORE_MEDIA, name);
+                return true;
+            });
         },
 
-        io_cleanassets: function () {
-            return Promise.resolve();
+        io_cleanassets: function (/** @type {string} */ fileType) {
+            if (!hasExclusiveLock || !sqlDb) {
+                return Promise.resolve(false);
+            }
+            var ext = fileType === 'wav' ? 'webm' : String(fileType || '').replace(/^\./, '');
+            if (!ext) {
+                return Promise.resolve(false);
+            }
+            var suffix = '.' + ext;
+
+            /** @param {string} assetName */
+            function isAssetInUse(assetName) {
+                try {
+                    var likePattern = '%' + escapeLike(assetName) + '%';
+                    var projRes = sqlDb.exec(
+                        'SELECT ID FROM PROJECTS WHERE JSON LIKE ? ESCAPE \'\\\' OR THUMBNAIL LIKE ? ESCAPE \'\\\' LIMIT 1',
+                        [likePattern, likePattern]
+                    );
+                    if (projRes && projRes.length > 0 && projRes[0].values.length > 0) return true;
+
+                    var shapeRes = sqlDb.exec(
+                        'SELECT MD5 FROM USERSHAPES WHERE MD5 = ? OR ALTMD5 = ? LIMIT 1',
+                        [assetName, assetName]
+                    );
+                    if (shapeRes && shapeRes.length > 0 && shapeRes[0].values.length > 0) return true;
+
+                    var bkgRes = sqlDb.exec(
+                        'SELECT MD5 FROM USERBKGS WHERE MD5 = ? OR ALTMD5 = ? LIMIT 1',
+                        [assetName, assetName]
+                    );
+                    if (bkgRes && bkgRes.length > 0 && bkgRes[0].values.length > 0) return true;
+
+                    return false;
+                } catch (e) {
+                    console.warn('[browserClient] io_cleanassets SQL error; failing closed for:', assetName, e);
+                    return true;
+                }
+            }
+
+            /** @type {Set<string>} */
+            var candidates = new Set();
+            try {
+                var pfRes = sqlDb.exec(
+                    'SELECT MD5 FROM PROJECTFILES WHERE MD5 LIKE ? ESCAPE \'\\\'',
+                    ['%' + escapeLike(suffix)]
+                );
+                if (pfRes && pfRes.length > 0) {
+                    for (var i = 0; i < pfRes[0].values.length; i++) {
+                        var md5Key = pfRes[0].values[i][0];
+                        if (typeof md5Key === 'string' && md5Key.endsWith(suffix)) {
+                            candidates.add(md5Key);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('[browserClient] io_cleanassets failed to scan PROJECTFILES:', e);
+                return Promise.resolve(false);
+            }
+
+            return idbGetAllKeys(STORE_MEDIA).then(function (keys) {
+                if (Array.isArray(keys)) {
+                    for (var k = 0; k < keys.length; k++) {
+                        if (typeof keys[k] === 'string' && keys[k].endsWith(suffix)) {
+                            candidates.add(keys[k]);
+                        }
+                    }
+                }
+                /** @type {Promise<any>[]} */
+                var deletions = [];
+                var removedAny = false;
+                candidates.forEach(function (name) {
+                    if (!isAssetInUse(name)) {
+                        removedAny = true;
+                        removeMediaCache(name);
+                        try {
+                            sqlDb.run('DELETE FROM PROJECTFILES WHERE MD5 = ?', [name]);
+                        } catch (_) { /* ignore */ }
+                        deletions.push(idbDelete(STORE_MEDIA, name).catch(function () {}));
+                    }
+                });
+                if (removedAny) {
+                    dbDirtySinceBackup = true;
+                    deletions.push(flushDbSave());
+                }
+                return Promise.all(deletions).then(function () { return true; });
+            }, function (err) {
+                console.warn('[browserClient] io_cleanassets failed to enumerate STORE_MEDIA:', err);
+                return false;
+            });
         },
 
         io_getmd5: function (/** @type {string} */ str) {
@@ -918,13 +1337,14 @@ function createBrowserClient(options) {
         },
 
         io_setmedia: function (/** @type {string} */ base64ContentStr, /** @type {string} */ ext) {
+            if (!hasExclusiveLock) return Promise.resolve(null);
             try {
-                var cleanData = base64ContentStr.indexOf(',') > -1 ? base64ContentStr.split(',')[1] : base64ContentStr;
+                var cleanData = base64ContentStr.indexOf(',') > -1 ? base64ContentStr.slice(base64ContentStr.indexOf(',') + 1) : base64ContentStr;
                 var hash = md5(cleanData);
                 var filename = hash + '.' + ext;
-                putMediaCache(filename, cleanData);
-                if (!hasExclusiveLock) return Promise.resolve(filename);
+                if (!isSafeMediaBasename(filename)) return Promise.resolve(null);
                 return idbPut(STORE_MEDIA, filename, cleanData).then(function () {
+                    putMediaCache(filename, cleanData);
                     return filename;
                 });
             } catch (e) {
@@ -934,12 +1354,14 @@ function createBrowserClient(options) {
         },
 
         io_setmedianame: function (/** @type {string} */ encodedData, /** @type {string} */ key, /** @type {string} */ ext) {
+            if (!hasExclusiveLock) return Promise.resolve(null);
             try {
-                var filename = key.endsWith('.' + ext) ? key : (key + '.' + ext);
-                var cleanData = encodedData.indexOf(',') > -1 ? encodedData.split(',')[1] : encodedData;
-                putMediaCache(filename, cleanData);
-                if (!hasExclusiveLock) return Promise.resolve(filename);
+                var suffix = '.' + ext;
+                var filename = key.toLowerCase().endsWith(suffix.toLowerCase()) ? key : (key + suffix);
+                if (!isSafeMediaBasename(filename)) return Promise.resolve(null);
+                var cleanData = encodedData.indexOf(',') > -1 ? encodedData.slice(encodedData.indexOf(',') + 1) : encodedData;
                 return idbPut(STORE_MEDIA, filename, cleanData).then(function () {
+                    putMediaCache(filename, cleanData);
                     return filename;
                 });
             } catch (e) {
@@ -1005,7 +1427,13 @@ function createBrowserClient(options) {
                     if (assetPath.indexOf('/') === -1) {
                         assetPath = 'assets/' + file;
                     }
-                    return fetch(assetPath)
+                    while (assetPath.indexOf('./') === 0) {
+                        assetPath = assetPath.slice(2);
+                    }
+                    if (!isSafeRelativeAppPath(assetPath)) {
+                        return '';
+                    }
+                    return fetch('./' + assetPath)
                         .then(function (response) {
                             if (!response.ok) throw new Error('Asset 404: ' + assetPath);
                             return response.blob();
@@ -1030,9 +1458,72 @@ function createBrowserClient(options) {
         },
 
         io_getAudioData: function (/** @type {string} */ name) {
-            return idbGet(STORE_MEDIA, name).then(function (val) {
-                return val || null;
-            });
+            if (!isSafeMediaBasename(name)) return Promise.resolve(null);
+            var ext = (name.split('.').pop() || '').toLowerCase();
+            var mime = AUDIO_MIME_BY_EXT[ext];
+            if (!mime) return Promise.resolve(null);
+
+            /** @param {string} val */
+            function toDataUri(val) {
+                if (val.indexOf('data:audio/') === 0) return val;
+                var clean = val.indexOf(',') > -1 ? val.slice(val.indexOf(',') + 1) : val;
+                return 'data:' + mime + ';base64,' + clean;
+            }
+
+            // 1. Check bundled sounds/<name> first
+            return fetch('./sounds/' + name)
+                .then(function (res) {
+                    if (!res || !res.ok) return null;
+                    var contentType = (res.headers && typeof res.headers.get === 'function')
+                        ? (res.headers.get('content-type') || '').toLowerCase()
+                        : '';
+                    if (contentType.indexOf('text/html') === 0) return null;
+                    return res.blob().then(function (blob) {
+                        return new Promise(function (resolve) {
+                            var reader = new FileReader();
+                            reader.onloadend = function () {
+                                if (typeof reader.result !== 'string' || reader.result.indexOf(',') === -1) {
+                                    resolve(null);
+                                    return;
+                                }
+                                var b64 = reader.result.slice(reader.result.indexOf(',') + 1);
+                                resolve('data:' + mime + ';base64,' + b64);
+                            };
+                            reader.onerror = function () { resolve(null); };
+                            reader.readAsDataURL(blob);
+                        });
+                    });
+                })
+                .catch(function () { return null; })
+                .then(function (bundledUri) {
+                    if (bundledUri) return bundledUri;
+
+                    // 2. Check mediaCache / STORE_MEDIA / PROJECTFILES
+                    var inMem = getMediaCache(name);
+                    if (inMem !== null) return toDataUri(inMem);
+
+                    return idbGet(STORE_MEDIA, name).then(function (val) {
+                        if (val && typeof val === 'string') {
+                            putMediaCache(name, val);
+                            return toDataUri(val);
+                        }
+                        if (sqlDb) {
+                            try {
+                                var res = sqlDb.exec('SELECT CONTENTS FROM PROJECTFILES WHERE MD5 = ?', [name]);
+                                if (res && res.length > 0 && res[0].values.length > 0) {
+                                    var rowVal = res[0].values[0][0];
+                                    if (rowVal && typeof rowVal === 'string') {
+                                        putMediaCache(name, rowVal);
+                                        return toDataUri(rowVal);
+                                    }
+                                }
+                            } catch (_) {
+                                /* ignore sqlite read error */
+                            }
+                        }
+                        return null;
+                    });
+                });
         },
 
         // ---- Sound Playback ----
@@ -1040,8 +1531,8 @@ function createBrowserClient(options) {
             if (dir === 'Documents') {
                 return browserHost.io_getmedia(name).then(function (/** @type {string | null} */ b64) {
                     if (!b64) return;
-                    var ext = name.split('.').pop() || 'wav';
-                    var mime = ext === 'mp3' ? 'audio/mp3' : (ext === 'webm' ? 'audio/webm' : (ext === 'ogg' ? 'audio/ogg' : 'audio/wav'));
+                    var ext = (name.split('.').pop() || 'wav').toLowerCase();
+                    var mime = AUDIO_MIME_BY_EXT[ext] || 'audio/wav';
                     var dataUrl = b64.startsWith('data:') ? b64 : ('data:' + mime + ';base64,' + b64);
                     return fetch(dataUrl)
                         .then(function (res) {
@@ -1067,13 +1558,17 @@ function createBrowserClient(options) {
                 cleanDir = 'sounds';
             }
             cleanDir = cleanDir.replace(/\/+$/, '');
-            var url = cleanDir + '/' + name.replace(/^\/+/, '');
-            return fetch(url)
+            var cleanName = String(name || '').replace(/^\/+/, '');
+            var url = cleanDir + '/' + cleanName;
+            if (!isSafeRelativeAppPath(url) || !isSafeRelativeAppPath(cleanName)) {
+                return Promise.resolve();
+            }
+            return fetch('./' + url)
                 .then(function (res) {
                     if (!res.ok) {
                         // Fallback: try root sounds/ if not already attempted
                         if (!url.startsWith('sounds/')) {
-                            return fetch('sounds/' + name).then(function (r2) {
+                            return fetch('./sounds/' + cleanName).then(function (r2) {
                                 if (!r2.ok) throw new Error('HTTP ' + r2.status);
                                 return r2.arrayBuffer();
                             });
@@ -1246,17 +1741,13 @@ function createBrowserClient(options) {
         sendExportedSjr: function (/** @type {string} */ dataB64, /** @type {string} */ suggestedName) {
             flushDbSave(true);
             try {
-                var bin = atob(dataB64);
-                var bytes = new Uint8Array(bin.length);
-                for (var i = 0; i < bin.length; i++) {
-                    bytes[i] = bin.charCodeAt(i);
-                }
+                var bytes = decodeBoundedBase64Bytes(dataB64);
+                if (!bytes) return Promise.resolve(null);
                 var blob = new Blob([bytes], { type: 'application/x-scratchjr-project' });
                 var url = URL.createObjectURL(blob);
                 var a = document.createElement('a');
                 a.href = url;
-                var safeName = (suggestedName || 'Project').replace(/[/\\?%*:|"<>]/g, '_');
-                var filename = safeName.toLowerCase().endsWith('.sjr') ? safeName : (safeName + '.sjr');
+                var filename = sanitizeExportFilename(suggestedName, 'Project', '.sjr');
                 a.download = filename;
                 document.body.appendChild(a);
                 a.click();
@@ -1271,10 +1762,13 @@ function createBrowserClient(options) {
 
         sendExportedPng: function (/** @type {string} */ dataUrl, /** @type {string} */ suggestedName) {
             try {
+                var m = /^data:image\/png;base64,([\s\S]+)$/.exec(dataUrl || '');
+                if (!m) return Promise.resolve(null);
+                var bytes = decodeBoundedBase64Bytes(m[1]);
+                if (!bytes) return Promise.resolve(null);
+                var filename = sanitizeExportFilename(suggestedName, 'Stage', '.png');
                 var a = document.createElement('a');
                 a.href = dataUrl;
-                var safeName = (suggestedName || 'Stage').replace(/[/\\?%*:|"<>]/g, '_');
-                var filename = safeName.toLowerCase().endsWith('.png') ? safeName : (safeName + '.png');
                 a.download = filename;
                 document.body.appendChild(a);
                 a.click();
@@ -1435,6 +1929,7 @@ function createBrowserClient(options) {
         putMediaCache: putMediaCache,
         removeMediaCache: removeMediaCache,
         triggerLeave: onLeave,
+        triggerBfcacheRestore: handleBfcacheRestore,
         getState: function () {
             return {
                 hasExclusiveLock: hasExclusiveLock,

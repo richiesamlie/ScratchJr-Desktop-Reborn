@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import org.scratchjr.android.MainActivity
 import org.scratchjr.android.database.AndroidDatabaseManager
 import org.scratchjr.android.utils.CryptoUtils
+import org.scratchjr.android.utils.IoUtils
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
@@ -131,15 +132,13 @@ class AndroidBridge(
         val clean = if (base64Str.contains(",")) base64Str.substringAfter(",") else base64Str
         val md5 = CryptoUtils.md5(clean)
         val filename = "$md5.$ext"
-        db.saveProjectFile(filename, clean)
-        return filename
+        return if (db.saveProjectFile(filename, clean)) filename else ""
     }
 
     @JavascriptInterface
     fun io_setmedianame(base64Str: String, name: String, ext: String): String {
-        val filename = if (name.endsWith(".$ext")) name else "$name.$ext"
-        db.saveProjectFile(filename, base64Str)
-        return filename
+        val filename = if (name.endsWith(".$ext", ignoreCase = true)) name else "$name.$ext"
+        return if (db.saveProjectFile(filename, base64Str)) filename else ""
     }
 
     @JavascriptInterface
@@ -158,6 +157,7 @@ class AndroidBridge(
             cleanName.endsWith(".wav", ignoreCase = true) -> "audio/wav"
             cleanName.endsWith(".webm", ignoreCase = true) -> "audio/webm"
             cleanName.endsWith(".ogg", ignoreCase = true) -> "audio/ogg"
+            cleanName.endsWith(".m4a", ignoreCase = true) || cleanName.endsWith(".aac", ignoreCase = true) -> "audio/mp4"
             else -> return null
         }
         val bundled = try {
@@ -166,8 +166,9 @@ class AndroidBridge(
             null
         }
         val bytes = bundled ?: try {
-            val b64 = db.readProjectFile(cleanName) ?: return null
-            Base64.decode(b64, Base64.DEFAULT)
+            val rawB64 = db.readProjectFile(cleanName) ?: return null
+            val cleanB64 = if (rawB64.contains(",")) rawB64.substringAfter(",") else rawB64
+            Base64.decode(cleanB64, Base64.DEFAULT)
         } catch (e: Exception) {
             Log.e(TAG, "io_getAudioData error for $cleanName", e)
             null
@@ -180,16 +181,21 @@ class AndroidBridge(
     // desktop implements these in electronClient.js with HTML Audio)
     // ----------------------------------------------------
 
+    private val audioLock = Any()
     private val currentAudio = mutableMapOf<String, String>()
     private val playingAudio = mutableMapOf<String, android.media.MediaPlayer>()
+    private val playingTempFiles = mutableMapOf<String, File>()
 
     /** Called by ScratchAudio.addSound: preload a sound and cache its data URI. */
     @JavascriptInterface
     fun io_registersound(dir: String, name: String) {
-        if (currentAudio[name].isNullOrEmpty()) {
+        val cached = synchronized(audioLock) { currentAudio[name] }
+        if (cached.isNullOrEmpty()) {
             val dataUri = io_getAudioData(name)
             if (!dataUri.isNullOrEmpty()) {
-                currentAudio[name] = dataUri
+                synchronized(audioLock) {
+                    currentAudio[name] = dataUri
+                }
             } else {
                 // Desktop tolerates missing sounds: soundDone fires so script
                 // blocks keep progressing (electronClient.js io_playsound).
@@ -202,11 +208,13 @@ class AndroidBridge(
      *  PlatformBridge.soundDone so green sound blocks advance. */
     @JavascriptInterface
     fun io_playsound(name: String) {
-        var dataUri = currentAudio[name]
+        var dataUri = synchronized(audioLock) { currentAudio[name] }
         if (dataUri.isNullOrEmpty()) {
             dataUri = io_getAudioData(name)
             if (!dataUri.isNullOrEmpty()) {
-                currentAudio[name] = dataUri
+                synchronized(audioLock) {
+                    currentAudio[name] = dataUri
+                }
             }
         }
         if (dataUri.isNullOrEmpty()) {
@@ -214,25 +222,83 @@ class AndroidBridge(
             notifySoundDone(name)
             return
         }
+        var player: android.media.MediaPlayer? = null
+        var tmp: File? = null
         try {
-            playingAudio[name]?.release()
-            val player = android.media.MediaPlayer()
+            val prevPair = synchronized(audioLock) {
+                Pair(playingAudio.remove(name), playingTempFiles.remove(name))
+            }
+            prevPair.first?.let {
+                try { it.stop() } catch (_: Exception) {}
+                it.release()
+            }
+            prevPair.second?.delete()
+
             val bytes = Base64.decode(dataUri.substringAfter(","), Base64.DEFAULT)
             val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val tmp = java.io.File(activity.cacheDir, "snd_$safe")
+            tmp = File(activity.cacheDir, "snd_${safe}_${System.nanoTime()}")
             tmp.writeBytes(bytes)
-            player.setDataSource(tmp.absolutePath)
-            tmp.deleteOnExit()
-            player.setOnCompletionListener {
-                it.release()
-                playingAudio.remove(name)
+
+            val createdPlayer = android.media.MediaPlayer()
+            player = createdPlayer
+            val capturedTmp = tmp
+            createdPlayer.setDataSource(capturedTmp.absolutePath)
+            createdPlayer.setOnCompletionListener { mp ->
+                mp.release()
+                synchronized(audioLock) {
+                    if (playingAudio[name] === mp) {
+                        playingAudio.remove(name)
+                    }
+                    if (playingTempFiles[name] === capturedTmp) {
+                        playingTempFiles.remove(name)
+                    }
+                }
+                capturedTmp.delete()
                 notifySoundDone(name)
             }
-            player.setVolume(0.8f, 0.8f)
-            player.prepare()
-            player.start()
-            playingAudio[name] = player
+            createdPlayer.setOnErrorListener { mp, _, _ ->
+                mp.release()
+                synchronized(audioLock) {
+                    if (playingAudio[name] === mp) {
+                        playingAudio.remove(name)
+                    }
+                    if (playingTempFiles[name] === capturedTmp) {
+                        playingTempFiles.remove(name)
+                    }
+                }
+                capturedTmp.delete()
+                notifySoundDone(name)
+                true
+            }
+            createdPlayer.setVolume(0.8f, 0.8f)
+            createdPlayer.prepare()
+            val displacedPair = synchronized(audioLock) {
+                val displaced = Pair(playingAudio[name], playingTempFiles[name])
+                playingAudio[name] = createdPlayer
+                playingTempFiles[name] = capturedTmp
+                displaced
+            }
+            displacedPair.first?.let {
+                try { it.stop() } catch (_: Exception) {}
+                it.release()
+            }
+            displacedPair.second?.delete()
+            createdPlayer.start()
         } catch (e: Exception) {
+            val capturedTmp = tmp
+            val createdPlayer = player
+            synchronized(audioLock) {
+                if (createdPlayer != null && playingAudio[name] === createdPlayer) {
+                    playingAudio.remove(name)
+                }
+                if (capturedTmp != null && playingTempFiles[name] === capturedTmp) {
+                    playingTempFiles.remove(name)
+                }
+            }
+            createdPlayer?.let {
+                try { it.release() } catch (_: Exception) {}
+            }
+            capturedTmp?.delete()
             Log.e(TAG, "io_playsound failed for $name", e)
             notifySoundDone(name)
         }
@@ -244,20 +310,31 @@ class AndroidBridge(
             stopAllSounds()
             return
         }
-        playingAudio.remove(name)?.let {
+        val pair = synchronized(audioLock) {
+            Pair(playingAudio.remove(name), playingTempFiles.remove(name))
+        }
+        pair.first?.let {
             try { it.stop() } catch (_: Exception) {}
             it.release()
         }
+        pair.second?.delete()
         notifySoundDone(name)
     }
 
     fun stopAllSounds() {
-        val activeNames = playingAudio.keys.toList()
-        for (name in activeNames) {
-            playingAudio.remove(name)?.let {
-                try { it.stop() } catch (_: Exception) {}
-                it.release()
-            }
+        val entries = synchronized(audioLock) {
+            val players = playingAudio.values.toList()
+            val files = playingTempFiles.values.toList()
+            playingAudio.clear()
+            playingTempFiles.clear()
+            Pair(players, files)
+        }
+        for (mp in entries.first) {
+            try { mp.stop() } catch (_: Exception) {}
+            mp.release()
+        }
+        for (f in entries.second) {
+            f.delete()
         }
     }
 
@@ -383,11 +460,58 @@ class AndroidBridge(
     // Lobby share button (shares .sjr via the Android share sheet)
     // ----------------------------------------------------
 
+    private val windowsReservedNames = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    )
+
+    private val maxExportBase64Len: Int = (IoUtils.MAX_SJR_BYTES / 3 + 1) * 4 + 4
+
+    private val strictBase64Regex = Regex("^[A-Za-z0-9+/]*={0,2}$")
+
+    private fun decodeExportBase64Bounded(rawB64: String): ByteArray? {
+        val sb = StringBuilder(minOf(rawB64.length, maxExportBase64Len))
+        for (i in rawB64.indices) {
+            val c = rawB64[i]
+            if (c.isWhitespace()) continue
+            if (sb.length >= maxExportBase64Len) {
+                return null
+            }
+            sb.append(c)
+        }
+        val compact = sb.toString()
+        if (compact.isEmpty() || compact.length % 4 != 0 || !strictBase64Regex.matches(compact)) {
+            return null
+        }
+        val bytes = Base64.decode(compact, Base64.DEFAULT)
+        if (bytes.size > IoUtils.MAX_SJR_BYTES) {
+            return null
+        }
+        return bytes
+    }
+
     private fun sanitizeExportFileName(rawName: String, defaultBase: String, ext: String): String {
-        val cleaned = rawName.ifBlank { defaultBase }
+        val cleaned = rawName
+            .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        val base = File(cleaned).name.ifBlank { defaultBase }
-        return if (base.endsWith(ext, ignoreCase = true)) base else "$base$ext"
+            .trim()
+            .trim { it == '.' || it.isWhitespace() }
+        var base = File(cleaned).name
+            .trim()
+            .trim { it == '.' || it.isWhitespace() }
+            .ifBlank { defaultBase }
+        if (base.endsWith(ext, ignoreCase = true)) {
+            base = base.dropLast(ext.length)
+                .trim()
+                .trim { it == '.' || it.isWhitespace() }
+                .ifBlank { defaultBase }
+        }
+        val stem = base.substringBefore('.').uppercase()
+        if (windowsReservedNames.contains(stem)) {
+            base = "_$base"
+        }
+        return "$base$ext"
     }
 
     @JavascriptInterface
@@ -399,10 +523,14 @@ class AndroidBridge(
         b64data: String
     ) {
         try {
+            val bytes = decodeExportBase64Bounded(b64data) ?: run {
+                Log.w(TAG, "sendSjrUsingShareDialog rejected empty or oversized payload")
+                return
+            }
             val exportDir = File(activity.cacheDir, "exports").apply { mkdirs() }
             val safeFileName = sanitizeExportFileName(fileName, "Project", ".sjr")
             val target = File(exportDir, safeFileName)
-            FileOutputStream(target).use { it.write(Base64.decode(b64data, Base64.DEFAULT)) }
+            FileOutputStream(target).use { it.write(bytes) }
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", target)
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "application/x-scratchjr-project"
@@ -426,11 +554,14 @@ class AndroidBridge(
     @JavascriptInterface
     fun sendExportedSjr(dataB64: String, suggestedName: String): String? {
         return try {
+            val bytes = decodeExportBase64Bounded(dataB64) ?: run {
+                Log.w(TAG, "sendExportedSjr rejected empty or oversized payload")
+                return null
+            }
             val exportDir = File(activity.cacheDir, "exports").apply { mkdirs() }
             val fileName = sanitizeExportFileName(suggestedName, "Project", ".sjr")
             val targetFile = File(exportDir, fileName)
 
-            val bytes = Base64.decode(dataB64, Base64.DEFAULT)
             FileOutputStream(targetFile).use { it.write(bytes) }
 
             val uri = FileProvider.getUriForFile(
@@ -459,12 +590,19 @@ class AndroidBridge(
     @JavascriptInterface
     fun sendExportedPng(dataUrl: String, suggestedName: String): String? {
         return try {
+            if (!dataUrl.startsWith("data:image/png;base64,")) {
+                Log.w(TAG, "sendExportedPng rejected non-PNG data URL")
+                return null
+            }
+            val base64Data = dataUrl.removePrefix("data:image/png;base64,")
+            val bytes = decodeExportBase64Bounded(base64Data) ?: run {
+                Log.w(TAG, "sendExportedPng rejected empty or oversized payload")
+                return null
+            }
             val exportDir = File(activity.cacheDir, "exports").apply { mkdirs() }
             val fileName = sanitizeExportFileName(suggestedName, "Stage", ".png")
             val targetFile = File(exportDir, fileName)
 
-            val base64Data = if (dataUrl.contains(",")) dataUrl.substringAfter(",") else dataUrl
-            val bytes = Base64.decode(base64Data, Base64.DEFAULT)
             FileOutputStream(targetFile).use { it.write(bytes) }
 
             val uri = FileProvider.getUriForFile(

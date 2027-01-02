@@ -3,6 +3,31 @@
 All notable changes to **ScratchJr Reborn**. The repo is developed on
 `master`; releases are tagged `vX.Y.Z` and built by CI.
 
+## [Unreleased]
+
+### Security & Reliability Improvements
+- **Desktop (Tauri)**:
+  - Fixed path-handling gaps so bundled app files and user media stay strictly inside their allowed folders, including blocking tricky path formats and symbolic links.
+  - Made audio loading verify that requested files are real sound formats before reading them, prioritizing built-in sounds first.
+  - Improved how project databases and media files are saved, backed up, and restored so sudden crashes or failed restores cannot leave files missing or corrupt.
+  - Added a 50 MB size limit and safer filename cleanup for exported projects and stage images, and moved save dialogs off the background worker pool so the UI stays responsive.
+- **Android**:
+  - Tightened WebView navigation, asset loading, and camera/microphone permission checks so only the app's own HTTPS assets are allowed.
+  - Made database queries and project saves validate inputs consistently, avoid accidentally overwriting existing records, and maintain automatic rolling backups for recovery if the database is ever damaged.
+  - Improved sound playback reliability and cleanup, added support for `.m4a` and `.aac` audio files, and added size and format checks for project and image exports.
+- **Desktop (Electron)**:
+  - Tightened camera/microphone permission checks and blocked unexpected page redirects or embedded frame navigations outside the app folder.
+  - Fixed startup database recovery notifications so users are properly alerted if a damaged database is restored or reset, and prevented pending auto-saves from overwriting a restored backup.
+  - Improved crash-safe file writes, prevented unused-media cleanup from accidentally deleting active project assets on database errors, and ensured event listeners clean up properly without leaking memory.
+  - Added a 50 MB export limit, stricter file format checks, and safer export filenames.
+- **Web / PWA**:
+  - Restricted the Service Worker offline cache strictly to the app's own files so external sites are never cached by mistake.
+  - Hardened multi-tab protection so background or secondary tabs stay safely read-only, refresh cleanly when returning from browser history cache, and never overwrite saved projects after a temporary storage error.
+  - Added automatic cleanup for unused recordings and drawings, full built-in sound loading, rolling database backups with integrity checks, and safer project/image exports.
+
+### Developer Tooling
+- Added the reusable `agent-council` workflow skill under `.agents/skills/agent-council/` for running structured multi-agent code audits and pre-commit reviews.
+
 ## [v2.19.0] - 2026-12-31
 
 **Minor Release: Pre-Reader Rainbow Xylophone (`playnote`) Block, Playable Glissando Mini-Xylophone Popover, Polyphonic Web Audio Synth, Green Sound Palette Overflow Fix, and Blocks Guide Bugfix.**

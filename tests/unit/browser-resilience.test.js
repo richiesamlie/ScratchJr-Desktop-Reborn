@@ -64,7 +64,12 @@ describe('Browser Storage Resilience & Multi-Tab Concurrency Guard (real browser
                 }
             }
             run() {}
-            exec() { return []; }
+            exec(sql) {
+                if (sql === 'PRAGMA integrity_check;') {
+                    return [{ columns: ['integrity_check'], values: [['ok']] }];
+                }
+                return [];
+            }
             getRowsModified() { return 0; }
             export() { return new Uint8Array([9, 8, 7]); }
         }
