@@ -3,7 +3,9 @@
 All notable changes to **ScratchJr Reborn**. The repo is developed on
 `master`; releases are tagged `vX.Y.Z` and built by CI.
 
-## [Unreleased]
+## [v2.19.1] - 2027-01-02
+
+**Patch Release: Cross-Platform Security & Reliability Hardening across Desktop (Tauri & Electron), Android, and Web/PWA, plus Reusable `agent-council` Workflow Skill.**
 
 ### Security & Reliability Improvements
 - **Desktop (Tauri)**:
