@@ -3,6 +3,29 @@
 All notable changes to **ScratchJr Reborn**. The repo is developed on
 `master`; releases are tagged `vX.Y.Z` and built by CI.
 
+## [Unreleased]
+
+### Security & Resilience Hardening
+- **Tauri / Rust (`src-tauri/src/io.rs`, `db.rs`, `commands.rs`, `src/tauriClient.js`)**:
+  - Hardened `safe_app_path` and `safe_media_path` with strict normalization, component/null-byte checks, canonical symlink containment, and fail-closed `app_root` resolution.
+  - Hardened `get_audio_data` to validate allowed audio extensions before filesystem reads and prioritize bundled `sounds/`.
+  - Switched `write_file`, `new_in_dir`, `save_backup`, and `restore_backup` to atomic fsync+rename without pre-deleting live files or backups; added `save_backup_throttled()` (2s interval) for `database_stmt`.
+  - Enforced 50 MB export payload bounds, hardened filename sanitization (control chars, dots/spaces, Windows reserved names), and offloaded export dialogs/writes to `spawn_blocking`.
+  - Stripped data URL prefixes before MD5 hashing in `set_media`, deduplicated extensions in `set_media_name`, escaped SQL `LIKE` wildcards in `clean_assets`, rejected `null`/`bool` row IDs on `update`/`delete`, propagated `rows.next()` errors, and gated `tauriClient.js` fetch fallbacks with `isSafeRelativeAppPath`.
+- **Android / Kotlin (`WebSecurityUtils.kt`, `MainActivity.kt`, `AndroidDatabaseManager.kt`, `AndroidBridge.kt`, `IoUtils.kt`)**:
+  - Added strict `isAppAssetOrigin` and hardened `isAppAssetUrl` (`https`, default port, no userInfo, `/assets/` prefix, traversal/`%2e`/`%5c` rejection), gating navigation, `shouldInterceptRequest` (returning 404 on asset miss), and `onPermissionRequest`.
+  - Tightened `AndroidDatabaseManager` intent validation, replaced `CONFLICT_REPLACE` on insert with `db.insert`, added atomic copy-based backup rotation in `saveProjectFile`, rejected unsafe names in `mediaFilePath`/`removeProjectFile`, escaped `LIKE` wildcards, and added startup corruption recovery/quarantine.
+  - Checked `saveProjectFile` return values in `io_setmedia`/`io_setmedianame`, added `.m4a`/`.aac` support and data URL stripping in `io_getAudioData`, synchronized audio playback temp-file lifecycle and explicit cleanup, enforced 50 MB bounds and PNG prefix checks on exports, hardened filename sanitization, and fixed integer overflow in `IoUtils.readBounded`.
+- **Electron (`db-intents.ts`, `path-utils.ts`, `window-lifecycle.ts`, `database.ts`, `data-store.ts`, `ipc-handlers.ts`, `preload.ts`, `electronClient.js`)**:
+  - Tightened `parseDbIntent` (`items: []` → `*`, cross-op key rejection, finite numeric/string IDs, strict clause shapes) and added `realpathSync` symlink containment in `validateFilePath` and `isAppFileUrl`.
+  - Removed bare `file://`/`file:///` allowance from `isAppFileUrl`, guarded redirects/frame navigations, fixed permission-check origin fallback order, and added `closeInProgress` guard with deduplicated fallback save.
+  - Added `isSafeMediaName`, atomic `fsyncSync` temp writes, migration deduplication, timer cleanup on `close()`, `flushPendingSave(): boolean`, corrupt DB quarantine before `save()`, constructor callbacks for startup recovery/reset notifications, and fail-closed escaped-`LIKE` `mediaInUse`.
+  - Chained `finishInit` inside `_dbInitPromise`, closed previous DB and null-guarded window in `restoreProjects`, exposed `onDatabaseCorruptedReset` with unsubscribe returns from all preload listeners, hardened IPC export/audio/lang/media handlers.
+- **Web / PWA & Host Loader (`src/hostClient.js`, `src/app/sw.js`, `src/browserClient.js`)**:
+  - Added double-load guard, removed substring `tauri.localhost` matching, and checked `isTauri` before `window.scratchjr` in `hostClient.js`.
+  - Hardened service worker fetch handling with strict `URL` parsing, same-origin checks, pathname regex matching, and `response.type === 'basic'` cache filtering.
+  - Hardened `browserClient.js` with fail-closed Web Lock timeout, `pageshow` bfcache re-acquire, read-only enforcement on secondary tabs, DB integrity check/quarantine/`db_bytes_bak` recovery/load-error fail-safe, bounded `initSqlJs` polling, strict intent validation, `isSafeRelativeAppPath` fetch guards, real `io_cleanassets` GC, full `io_getAudioData`, and hardened exports.
+
 ## [v2.19.0] - 2026-12-31
 
 **Minor Release: Pre-Reader Rainbow Xylophone (`playnote`) Block, Playable Glissando Mini-Xylophone Popover, Polyphonic Web Audio Synth, Green Sound Palette Overflow Fix, and Blocks Guide Bugfix.**

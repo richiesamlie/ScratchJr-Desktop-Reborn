@@ -19,11 +19,11 @@ describe('Window Permission Origin Guard (Kid-Safety)', () => {
     const appIndexUrl = pathToFileURL(path.join(appDir, 'index.html')).href;
     const appSubfileUrl = pathToFileURL(path.join(appDir, 'editor.html')).href;
 
-    it('grants permission for the app file URL and generic file origin', () => {
+    it('grants permission only for URLs strictly inside src/app and denies bare file:// origins', () => {
         expect(isAppFileUrl(appIndexUrl)).toBe(true);
         expect(isAppFileUrl(appSubfileUrl)).toBe(true);
-        expect(isAppFileUrl('file://')).toBe(true);
-        expect(isAppFileUrl('file:///')).toBe(true);
+        expect(isAppFileUrl('file://')).toBe(false);
+        expect(isAppFileUrl('file:///')).toBe(false);
     });
 
     it('denies permission for external web URLs', () => {

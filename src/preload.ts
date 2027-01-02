@@ -48,27 +48,44 @@ contextBridge.exposeInMainWorld('scratchjr', {
 
     // ---- Stage image export & project import ----
     onImportProjectRequest: (callback: () => void) => {
-        ipcRenderer.on('import-project-request', () => callback());
+        const handler = () => callback();
+        ipcRenderer.on('import-project-request', handler);
+        return () => ipcRenderer.removeListener('import-project-request', handler);
     },
     onExportProjectRequest: (callback: () => void) => {
-        ipcRenderer.on('export-project-request', () => callback());
+        const handler = () => callback();
+        ipcRenderer.on('export-project-request', handler);
+        return () => ipcRenderer.removeListener('export-project-request', handler);
     },
     sendExportedSjr: (dataB64: string, suggestedName: string) =>
         ipcRenderer.invoke('save-sjr-file', { dataB64, suggestedName }),
     onExportStageRequest: (callback: () => void) => {
-        ipcRenderer.on('export-stage-request', () => callback());
+        const handler = () => callback();
+        ipcRenderer.on('export-stage-request', handler);
+        return () => ipcRenderer.removeListener('export-stage-request', handler);
     },
     sendExportedPng: (dataUrl: string, suggestedName: string) =>
         ipcRenderer.invoke('save-stage-png', { dataUrl, suggestedName }),
 
     // ---- Event listeners (main → renderer push) ----
     onDatabaseRestored: (callback: () => void) => {
-        ipcRenderer.on('databaseRestored', () => callback());
+        const handler = () => callback();
+        ipcRenderer.on('databaseRestored', handler);
+        return () => ipcRenderer.removeListener('databaseRestored', handler);
+    },
+    onDatabaseCorruptedReset: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on('databaseCorruptedReset', handler);
+        return () => ipcRenderer.removeListener('databaseCorruptedReset', handler);
     },
     onKeyboardShortcut: (callback: (action: string) => void) => {
-        ipcRenderer.on('keyboard-shortcut', (_event, action) => callback(action));
+        const handler = (_event: Electron.IpcRendererEvent, action: string) => callback(action);
+        ipcRenderer.on('keyboard-shortcut', handler);
+        return () => ipcRenderer.removeListener('keyboard-shortcut', handler);
     },
     onAppClose: (callback: () => void) => {
-        ipcRenderer.on('app-close', () => callback());
+        const handler = () => callback();
+        ipcRenderer.on('app-close', handler);
+        return () => ipcRenderer.removeListener('app-close', handler);
     },
 });

@@ -139,8 +139,7 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): Boolean {
-                val host = request?.url?.host
-                if (!WebSecurityUtils.isAppAssetHost(host)) {
+                if (!WebSecurityUtils.isAppAssetUrl(request?.url?.toString())) {
                     Log.w(TAG, "Blocked external navigation to: ${request?.url}")
                     return true // Block navigation
                 }
@@ -160,8 +159,7 @@ class MainActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest
             ): WebResourceResponse? {
-                val host = request.url.host
-                if (!WebSecurityUtils.isAppAssetHost(host)) {
+                if (!WebSecurityUtils.isAppAssetUrl(request.url.toString())) {
                     Log.w(TAG, "Blocked external resource request to: ${request.url}")
                     return WebResourceResponse(
                         "text/plain",
@@ -173,6 +171,14 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 return assetLoader.shouldInterceptRequest(request.url)
+                    ?: WebResourceResponse(
+                        "text/plain",
+                        "UTF-8",
+                        404,
+                        "Not Found",
+                        emptyMap(),
+                        ByteArrayInputStream(ByteArray(0))
+                    )
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -201,6 +207,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPermissionRequest(request: PermissionRequest) {
+                if (!WebSecurityUtils.isAppAssetOrigin(request.origin?.toString())) {
+                    Log.w(TAG, "Denied permission request from untrusted origin: ${request.origin}")
+                    request.deny()
+                    return
+                }
                 val requestedResources = request.resources
                 val grantedResources = mutableListOf<String>()
 

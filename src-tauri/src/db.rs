@@ -2,9 +2,14 @@ use rusqlite::{params_from_iter, Connection, ToSql};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+static BACKUP_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+const BACKUP_THROTTLE_INTERVAL: Duration = Duration::from_secs(2);
 
 const TABLES: &[(&str, &[&str])] = &[
     (
@@ -52,6 +57,37 @@ pub struct DbOrder {
     pub dir: Option<String>,
 }
 
+pub fn parse_and_validate_intent(raw: &Value) -> Result<DbIntent, ()> {
+    let obj = raw.as_object().ok_or(())?;
+    let op = obj.get("op").and_then(|v| v.as_str()).ok_or(())?.to_ascii_lowercase();
+    let allowed_top: &[&str] = match op.as_str() {
+        "select" => &["op", "table", "items", "where", "order"],
+        "insert" => &["op", "table", "row"],
+        "update" => &["op", "table", "row", "id"],
+        "delete" => &["op", "table", "id"],
+        _ => return Err(()),
+    };
+    for key in obj.keys() {
+        if !allowed_top.contains(&key.as_str()) {
+            return Err(());
+        }
+    }
+    if op == "select" {
+        if let Some(where_val) = obj.get("where") {
+            if let Some(clauses) = where_val.as_array() {
+                for cl in clauses {
+                    let cl_obj = cl.as_object().ok_or(())?;
+                    let cl_op = cl_obj.get("op").and_then(|v| v.as_str()).unwrap_or("").to_ascii_uppercase();
+                    if cl_op == "IS NULL" && cl_obj.contains_key("value") {
+                        return Err(());
+                    }
+                }
+            }
+        }
+    }
+    serde_json::from_value(raw.clone()).map_err(|_| ())
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DbIntent {
@@ -69,6 +105,7 @@ pub struct DatabaseManager {
     pub conn: Mutex<Connection>,
     pub db_path: PathBuf,
     pub media_dir: PathBuf,
+    last_backup: Mutex<Option<Instant>>,
 }
 
 impl DatabaseManager {
@@ -95,11 +132,27 @@ impl DatabaseManager {
 
         if !db_valid {
             if Self::is_file_valid_sqlite(&bak_path) {
-                let _ = fs::remove_file(&db_path);
-                fs::copy(&bak_path, &db_path).map_err(|e| {
-                    eprintln!("Failed to restore corrupted DB from backup: {e}");
-                    e.to_string()
-                })?;
+                let counter = BACKUP_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+                let tmp_restore = scratch_dir.join(format!(
+                    "scratchjr.sqllite.tmp.{}.{}",
+                    std::process::id(),
+                    counter
+                ));
+                if let Err(e) = fs::copy(&bak_path, &tmp_restore) {
+                    eprintln!("Failed to stage backup restore copy: {e}");
+                    return Err(e.to_string());
+                }
+                if let Ok(f) = File::open(&tmp_restore) {
+                    let _ = f.sync_all();
+                }
+                if let Err(rename_err) = fs::rename(&tmp_restore, &db_path) {
+                    if let Err(copy_err) = fs::copy(&tmp_restore, &db_path) {
+                        let _ = fs::remove_file(&tmp_restore);
+                        eprintln!("Failed to restore corrupted DB from backup: {rename_err}; copy: {copy_err}");
+                        return Err(rename_err.to_string());
+                    }
+                    let _ = fs::remove_file(&tmp_restore);
+                }
             } else {
                 // Both main DB and backup are corrupt or missing: quarantine corrupt DB
                 // and remove invalid backup so a fresh database can be initialized cleanly.
@@ -123,6 +176,7 @@ impl DatabaseManager {
             conn: Mutex::new(conn),
             db_path,
             media_dir,
+            last_backup: Mutex::new(None),
         };
 
         mgr.init_tables()?;
@@ -161,8 +215,7 @@ impl DatabaseManager {
         }
     }
 
-    fn init_tables(&self) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+    fn init_tables_conn(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS PROJECTS (
                 ID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -211,8 +264,7 @@ impl DatabaseManager {
         Ok(())
     }
 
-    fn run_migrations(&self) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+    fn run_migrations_conn(conn: &Connection) -> Result<(), String> {
         let mut has_isgift = false;
         if let Ok(mut stmt) = conn.prepare("PRAGMA table_info(PROJECTS);") {
             if let Ok(mut rows) = stmt.query([]) {
@@ -237,6 +289,27 @@ impl DatabaseManager {
         Ok(())
     }
 
+    fn init_tables(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        Self::init_tables_conn(&conn)
+    }
+
+    fn run_migrations(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        Self::run_migrations_conn(&conn)
+    }
+
+    pub fn save_backup_throttled(&self) -> bool {
+        if let Ok(last) = self.last_backup.lock() {
+            if let Some(prev) = *last {
+                if prev.elapsed() < BACKUP_THROTTLE_INTERVAL {
+                    return true;
+                }
+            }
+        }
+        self.save_backup()
+    }
+
     pub fn save_backup(&self) -> bool {
         let Ok(_guard) = self.conn.lock() else {
             eprintln!("save_backup failed: could not acquire db lock");
@@ -247,22 +320,32 @@ impl DatabaseManager {
             return false;
         }
         let bak_path = self.db_path.with_extension("sqllite.bak");
-        let tmp_bak_path = self
-            .db_path
-            .with_extension(format!("sqllite.bak.tmp.{}", std::process::id()));
+        let counter = BACKUP_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_bak_path = self.db_path.with_extension(format!(
+            "sqllite.bak.tmp.{}.{}",
+            std::process::id(),
+            counter
+        ));
         if let Err(e) = fs::copy(&self.db_path, &tmp_bak_path) {
             eprintln!("save_backup copy to tmp failed: {e}");
+            let _ = fs::remove_file(&tmp_bak_path);
             return false;
         }
-        if fs::rename(&tmp_bak_path, &bak_path).is_err() {
-            let _ = fs::remove_file(&bak_path);
-            if let Err(e) = fs::rename(&tmp_bak_path, &bak_path) {
-                eprintln!("save_backup rename tmp to bak failed: {e}");
+        if let Ok(f) = File::open(&tmp_bak_path) {
+            let _ = f.sync_all();
+        }
+        if let Err(rename_err) = fs::rename(&tmp_bak_path, &bak_path) {
+            // Fall back to direct copy without pre-deleting bak_path
+            if let Err(copy_err) = fs::copy(&tmp_bak_path, &bak_path) {
+                eprintln!("save_backup rename ({rename_err}) and copy ({copy_err}) failed");
                 let _ = fs::remove_file(&tmp_bak_path);
                 return false;
             }
         }
         let _ = fs::remove_file(&tmp_bak_path);
+        if let Ok(mut last) = self.last_backup.lock() {
+            *last = Some(Instant::now());
+        }
         true
     }
 
@@ -276,21 +359,81 @@ impl DatabaseManager {
         } else {
             return false;
         };
+
+        // Stage, verify, initialize, and migrate the candidate backup BEFORE touching the live DB file
+        let counter = BACKUP_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = self.db_path.with_extension(format!(
+            "sqllite.restore.tmp.{}.{}",
+            std::process::id(),
+            counter
+        ));
+        let rollback_path = self.db_path.with_extension(format!(
+            "sqllite.rollback.tmp.{}.{}",
+            std::process::id(),
+            counter
+        ));
+        if fs::copy(&source_path, &tmp_path).is_err() {
+            let _ = fs::remove_file(&tmp_path);
+            return false;
+        }
+        {
+            let Ok(tmp_conn) = Connection::open(&tmp_path) else {
+                let _ = fs::remove_file(&tmp_path);
+                return false;
+            };
+            if !Self::check_connection_integrity(&tmp_conn)
+                || Self::init_tables_conn(&tmp_conn).is_err()
+                || Self::run_migrations_conn(&tmp_conn).is_err()
+            {
+                drop(tmp_conn);
+                let _ = fs::remove_file(&tmp_path);
+                return false;
+            }
+        }
+        if let Ok(f) = File::open(&tmp_path) {
+            let _ = f.sync_all();
+        }
+
         if let Ok(mut lock) = self.conn.lock() {
             if let Ok(in_mem) = Connection::open_in_memory() {
-                *lock = in_mem;
-                if fs::copy(&source_path, &self.db_path).is_ok() {
-                    if let Ok(reopened) = Connection::open(&self.db_path) {
-                        *lock = reopened;
-                        return true;
+                // Swap to in-memory placeholder to release file locks on Windows before replacing db_path
+                let _prev = std::mem::replace(&mut *lock, in_mem);
+                drop(_prev);
+
+                let had_original = self.db_path.exists();
+                let staged_rollback = if had_original {
+                    fs::rename(&self.db_path, &rollback_path).is_ok()
+                        || fs::copy(&self.db_path, &rollback_path).is_ok()
+                } else {
+                    true
+                };
+
+                if staged_rollback {
+                    let swapped = fs::rename(&tmp_path, &self.db_path).is_ok()
+                        || fs::copy(&tmp_path, &self.db_path).is_ok();
+                    if swapped {
+                        if let Ok(reopened) = Connection::open(&self.db_path) {
+                            *lock = reopened;
+                            let _ = fs::remove_file(&tmp_path);
+                            let _ = fs::remove_file(&rollback_path);
+                            return true;
+                        }
+                    }
+                    // Restore original db_path from rollback_path on swap/reopen failure
+                    if had_original && rollback_path.exists() {
+                        if fs::rename(&rollback_path, &self.db_path).is_err() {
+                            let _ = fs::copy(&rollback_path, &self.db_path);
+                        }
                     }
                 }
-                // Rollback: restore handle to original file if copy or reopen failed
+                // Reopen original (or rolled-back) database handle
                 if let Ok(reopened) = Connection::open(&self.db_path) {
                     *lock = reopened;
                 }
             }
         }
+        let _ = fs::remove_file(&tmp_path);
+        let _ = fs::remove_file(&rollback_path);
         false
     }
 
@@ -366,8 +509,8 @@ impl DatabaseManager {
                     None => return Err(-2),
                 };
                 let id_val = match intent.id {
-                    Some(id) => id,
-                    None => return Err(-2),
+                    Some(id @ Value::String(_)) | Some(id @ Value::Number(_)) => id,
+                    _ => return Err(-2),
                 };
 
                 let mut set_clauses = Vec::new();
@@ -405,8 +548,8 @@ impl DatabaseManager {
                     return Err(-2);
                 }
                 let id_val = match intent.id {
-                    Some(id) => id,
-                    None => return Err(-2),
+                    Some(id @ Value::String(_)) | Some(id @ Value::Number(_)) => id,
+                    _ => return Err(-2),
                 };
                 let sql = format!("DELETE FROM {} WHERE ID = ?", table_sql);
                 let to_sql_val = json_value_to_tosql(id_val).map_err(|_| -2)?;
@@ -508,7 +651,7 @@ impl DatabaseManager {
         let mut rows = stmt.query(params_from_iter(params)).map_err(|e| e.to_string())?;
         let mut result_rows = Vec::new();
 
-        while let Ok(Some(row)) = rows.next() {
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
             let mut map = serde_json::Map::new();
             for (idx, col_name) in column_names.iter().enumerate() {
                 let val: Value = match row.get_ref(idx) {
@@ -784,5 +927,55 @@ mod tests {
         assert!(!rows.contains("ModifiedName"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_update_delete_reject_null_and_bool_ids() {
+        let dir = temp_scratch_dir("bad_ids");
+        let mgr = DatabaseManager::new_in_dir(&dir).unwrap();
+
+        for bad_id in [json!(null), json!(true), json!(false)] {
+            let upd: DbIntent = serde_json::from_value(json!({
+                "op": "update",
+                "table": "projects",
+                "id": bad_id,
+                "row": { "name": "Nope" }
+            }))
+            .unwrap();
+            assert_eq!(mgr.execute_stmt(upd), Err(-2));
+
+            let del: DbIntent = serde_json::from_value(json!({
+                "op": "delete",
+                "table": "projects",
+                "id": bad_id
+            }))
+            .unwrap();
+            assert_eq!(mgr.execute_stmt(del), Err(-2));
+        }
+
+        // Throttled backup succeeds cleanly
+        assert!(mgr.save_backup_throttled());
+        assert!(mgr.save_backup_throttled());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_parse_and_validate_intent_rejects_cross_op_explicit_null() {
+        let bad_delete = json!({ "op": "delete", "table": "projects", "id": 1, "row": null });
+        assert!(parse_and_validate_intent(&bad_delete).is_err());
+
+        let bad_insert = json!({ "op": "insert", "table": "projects", "row": { "name": "a" }, "id": null });
+        assert!(parse_and_validate_intent(&bad_insert).is_err());
+
+        let bad_is_null = json!({
+            "op": "select",
+            "table": "projects",
+            "where": [{ "col": "deleted", "op": "IS NULL", "value": null }]
+        });
+        assert!(parse_and_validate_intent(&bad_is_null).is_err());
+
+        let ok_delete = json!({ "op": "delete", "table": "projects", "id": 1 });
+        assert!(parse_and_validate_intent(&ok_delete).is_ok());
     }
 }

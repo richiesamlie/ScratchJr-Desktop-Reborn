@@ -8,6 +8,13 @@
 //   - Browser / PWA: browserClient.js (in-browser sql.js WASM + IndexedDB)
 
 (function () {
+    if (typeof window !== 'undefined') {
+        if (/** @type {any} */ (window).__scratchjrHostLoaded) {
+            return;
+        }
+        /** @type {any} */ (window).__scratchjrHostLoaded = true;
+    }
+
     /** @param {string} src */
     function load(src) {
         var el = document.createElement('script');
@@ -22,8 +29,7 @@
         (typeof window !== 'undefined' && (window.__TAURI_INTERNALS__ || window.__TAURI__))
         || (typeof window !== 'undefined' && window.location
             && (window.location.hostname === 'tauri.localhost'
-                || window.location.protocol === 'tauri:'
-                || (window.location.origin && window.location.origin.indexOf('tauri.localhost') !== -1)))
+                || window.location.protocol === 'tauri:'))
     );
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -41,10 +47,10 @@
         }
     }
 
-    if (window.scratchjr) {
-        load('../electronClient.js');
-    } else if (isTauri) {
+    if (isTauri) {
         load('../tauriClient.js');
+    } else if (window.scratchjr) {
+        load('../electronClient.js');
     } else if (typeof AndroidInterface !== 'undefined') {
         load('../webhost.js');
     } else {

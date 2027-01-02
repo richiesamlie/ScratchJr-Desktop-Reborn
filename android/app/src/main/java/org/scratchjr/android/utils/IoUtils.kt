@@ -17,10 +17,10 @@ object IoUtils {
 
         var read: Int
         while (inputStream.read(buffer).also { read = it } != -1) {
-            total += read
-            if (total > maxBytes) {
+            if (read > maxBytes - total) {
                 return null
             }
+            total += read
             output.write(buffer, 0, read)
         }
         return output.toByteArray()

@@ -4,6 +4,7 @@
  * Prevents path traversal attacks in file operations.
  */
 
+import fs from 'fs';
 import path from 'path';
 
 export function isParentFolder(parent: string, dir: string) {
@@ -21,6 +22,14 @@ export function validateFilePath(appRoot: string, requestedFile: string) {
     const resolvedFile = path.resolve(appRoot, requestedFile);
     if (!isParentFolder(resolvedRoot, resolvedFile)) {
         throw new Error(`safe resolve path - file outside app folder.${resolvedFile}`);
+    }
+    // Prevent symlink escapes when both paths exist on disk
+    if (fs.existsSync(resolvedRoot) && fs.existsSync(resolvedFile)) {
+        const realRoot = fs.realpathSync(resolvedRoot);
+        const realFile = fs.realpathSync(resolvedFile);
+        if (!isParentFolder(realRoot, realFile)) {
+            throw new Error(`safe resolve path - symlink outside app folder.${resolvedFile}`);
+        }
     }
     return resolvedFile;
 }

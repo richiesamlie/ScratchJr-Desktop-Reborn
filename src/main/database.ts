@@ -33,6 +33,46 @@ interface QueryJson {
     values?: Array<string | number | boolean | null>;
 }
 
+export interface DatabaseCallbacks {
+    onAutoRecovery?: () => void;
+    onCorruptionReset?: () => void;
+}
+
+let tmpFileCounter = 0;
+
+function writeFileAtomicSync(targetPath: string, data: Buffer): void {
+    const tmpPath = `${targetPath}.tmp.${process.pid}.${++tmpFileCounter}`;
+    let fd: number | null = null;
+    try {
+        fd = fs.openSync(tmpPath, 'w');
+        fs.writeFileSync(fd, data);
+        fs.fsyncSync(fd);
+        fs.closeSync(fd);
+        fd = null;
+        fs.renameSync(tmpPath, targetPath);
+    } catch (e) {
+        if (fd !== null) {
+            try { fs.closeSync(fd); } catch (_) { /* ignore */ }
+        }
+        try { fs.unlinkSync(tmpPath); } catch (_) { /* ignore */ }
+        throw e;
+    }
+}
+
+function escapeLike(value: string): string {
+    return value
+        .replace(/\\/g, '\\\\')
+        .replace(/%/g, '\\%')
+        .replace(/_/g, '\\_');
+}
+
+function isSafeMediaName(name: string): boolean {
+    if (!name || typeof name !== 'string') return false;
+    if (name.includes('/') || name.includes('\\') || name.includes('\0')) return false;
+    const base = path.basename(name);
+    return base === name && base !== '.' && base !== '..';
+}
+
 export class DatabaseManager {
     databaseFilename: string;
     databaseRestoreFilename: string | undefined;
@@ -41,30 +81,35 @@ export class DatabaseManager {
     /** When set, project media is stored as files here; PROJECTFILES rows are legacy fallback only */
     mediaDirectory: string | null = null;
     private _SQL: SqlJsStatic;
-    /** Set by the caller after construction if it needs to know about auto-recovery */
+    /** Set by the caller (or via constructor callbacks) to know about auto-recovery */
     onAutoRecovery: (() => void) | null = null;
-    /** Set by the caller after construction if it needs to know about unrecoverable corruption */
+    /** Set by the caller (or via constructor callbacks) to know about unrecoverable corruption */
     onCorruptionReset: (() => void) | null = null;
     /** Debounced save timer — coalesces rapid successive writes */
     private _saveTimer: ReturnType<typeof setTimeout> | null = null;
     private _saveDelay = 100; // ms
+    private _migrationPromise: Promise<void> | null = null;
 
-    constructor(databaseFilename: string, databaseRestoreFilename: string | undefined, SQL: SqlJsStatic) {
+    constructor(
+        databaseFilename: string,
+        databaseRestoreFilename: string | undefined,
+        SQL: SqlJsStatic,
+        callbacks?: DatabaseCallbacks,
+    ) {
         this.databaseFilename = databaseFilename;
         this.databaseRestoreFilename = databaseRestoreFilename;
         this.databaseBackupFilename = databaseFilename + '.bak';
         this._SQL = SQL;
 
-        // Clean up any orphaned .tmp file from an ungraceful shutdown
-        const tmpPath = this.databaseFilename + '.tmp';
-        if (fs.existsSync(tmpPath)) {
-            try {
-                fs.unlinkSync(tmpPath);
-                debugLog('Cleaned up orphaned database .tmp file at startup');
-            } catch (e) {
-                debugLog('Failed to remove orphaned .tmp file:', e);
-            }
+        if (callbacks?.onAutoRecovery) {
+            this.onAutoRecovery = callbacks.onAutoRecovery;
         }
+        if (callbacks?.onCorruptionReset) {
+            this.onCorruptionReset = callbacks.onCorruptionReset;
+        }
+
+        // Clean up any orphaned .tmp / *.tmp.* files from an ungraceful shutdown
+        this.cleanupOrphanTmpFiles();
 
         if (fs.existsSync(this.databaseFilename)) {
             this.open(SQL);
@@ -74,11 +119,48 @@ export class DatabaseManager {
         this.save();
     }
 
-    static async initialize(databaseFilename: string, databaseRestoreFilename?: string): Promise<DatabaseManager> {
+    private cleanupOrphanTmpFiles(): void {
+        const tmpPath = this.databaseFilename + '.tmp';
+        if (fs.existsSync(tmpPath)) {
+            try {
+                fs.unlinkSync(tmpPath);
+                debugLog('Cleaned up orphaned database .tmp file at startup');
+            } catch (e) {
+                debugLog('Failed to remove orphaned .tmp file:', e);
+            }
+        }
+        try {
+            const dir = path.dirname(this.databaseFilename);
+            const baseName = path.basename(this.databaseFilename);
+            const bakName = path.basename(this.databaseBackupFilename);
+            for (const entry of fs.readdirSync(dir)) {
+                if (
+                    entry === `${bakName}.tmp` ||
+                    entry.startsWith(`${baseName}.tmp.`) ||
+                    entry.startsWith(`${bakName}.tmp.`)
+                ) {
+                    try {
+                        fs.unlinkSync(path.join(dir, entry));
+                        debugLog('Cleaned up orphaned temp file at startup:', entry);
+                    } catch (e) {
+                        debugLog('Failed to remove orphaned temp file:', entry, e);
+                    }
+                }
+            }
+        } catch (e) {
+            debugLog('Failed to scan for orphaned temp files:', e);
+        }
+    }
+
+    static async initialize(
+        databaseFilename: string,
+        databaseRestoreFilename?: string,
+        callbacks?: DatabaseCallbacks,
+    ): Promise<DatabaseManager> {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const initSqlJs = require('sql.js');
         const SQL: SqlJsStatic = await initSqlJs({});
-        return new DatabaseManager(databaseFilename, databaseRestoreFilename, SQL);
+        return new DatabaseManager(databaseFilename, databaseRestoreFilename, SQL, callbacks);
     }
 
     /**
@@ -184,9 +266,18 @@ export class DatabaseManager {
         return false;
     }
 
-    /** Create a brand-new empty database, discarding the corrupted one */
+    /** Create a brand-new empty database, quarantining any corrupted file first */
     freshDatabase(SQL: SqlJsStatic): void {
         this.close();
+        if (fs.existsSync(this.databaseFilename)) {
+            const corruptPath = `${this.databaseFilename}.corrupt.${Date.now()}`;
+            try {
+                fs.renameSync(this.databaseFilename, corruptPath);
+                debugLog('Quarantined corrupt database to:', corruptPath);
+            } catch (e) {
+                debugLog('Failed to quarantine corrupt database:', e);
+            }
+        }
         this.initTables(SQL);
         this.runMigrations();
         this.save();
@@ -197,6 +288,10 @@ export class DatabaseManager {
     }
 
     close(): void {
+        if (this._saveTimer !== null) {
+            clearTimeout(this._saveTimer);
+            this._saveTimer = null;
+        }
         if (this.db) this.db.close();
         this.db = null;
     }
@@ -213,21 +308,18 @@ export class DatabaseManager {
         try {
             const data = this.db.export();
             const buffer = Buffer.from(data);
-            // Create a rolling backup before overwriting the main file
+            // Create a rolling backup atomically before overwriting the main file
             if (fs.existsSync(this.databaseFilename)) {
                 try {
-                    fs.copyFileSync(this.databaseFilename, this.databaseBackupFilename);
+                    const prevBytes = fs.readFileSync(this.databaseFilename);
+                    writeFileAtomicSync(this.databaseBackupFilename, prevBytes);
                 } catch (e) {
                     debugLog('Failed to create backup:', e);
                 }
             }
-            const tmpPath = this.databaseFilename + '.tmp';
-            fs.writeFileSync(tmpPath, buffer);
-            fs.renameSync(tmpPath, this.databaseFilename);
+            writeFileAtomicSync(this.databaseFilename, buffer);
         } catch (e) {
             debugLog('save() failed:', e);
-            // Attempt to clean up the temp file if rename failed
-            try { fs.unlinkSync(this.databaseFilename + '.tmp'); } catch (_) { /* ignore */ }
         }
     }
 
@@ -247,7 +339,17 @@ export class DatabaseManager {
      * Aborts on first failure leaving everything consistent; retried on next
      * launch. Yields between batches so large libraries don't block startup.
      */
-    async migrateMediaToDisk(): Promise<void> {
+    migrateMediaToDisk(): Promise<void> {
+        if (!this.mediaDirectory || !this.db) return Promise.resolve();
+        if (this._migrationPromise) return this._migrationPromise;
+
+        this._migrationPromise = this._runMigrateMediaToDisk().finally(() => {
+            this._migrationPromise = null;
+        });
+        return this._migrationPromise;
+    }
+
+    private async _runMigrateMediaToDisk(): Promise<void> {
         if (!this.mediaDirectory || !this.db) return;
 
         const rows = this.query({ stmt: 'select MD5, CONTENTS from PROJECTFILES', values: [] });
@@ -265,9 +367,7 @@ export class DatabaseManager {
                 const target = this.mediaFilePath(name);
                 if (!target) throw new Error('unsafe media name');
                 const buffer = Buffer.from(b64, 'base64');
-                const tmpPath = target + '.tmp';
-                fs.writeFileSync(tmpPath, buffer);
-                fs.renameSync(tmpPath, target);
+                writeFileAtomicSync(target, buffer);
                 const readBack = fs.readFileSync(target).toString('base64');
                 if (readBack !== b64) throw new Error('verification mismatch after copy');
                 this.deleteProjectFileRow(name);
@@ -286,41 +386,65 @@ export class DatabaseManager {
     }
 
     /** Flush any pending debounced save immediately (used on close/crash). */
-    flushPendingSave(): void {
+    flushPendingSave(): boolean {
         if (this._saveTimer !== null) {
             clearTimeout(this._saveTimer);
             this._saveTimer = null;
             this.save();
+            return true;
+        }
+        return false;
+    }
+
+    private queryStrict(json: QueryJson): Record<string, unknown>[] {
+        if (!this.db) {
+            throw new Error('database is not open');
+        }
+        const statement = this.db.prepare(json.stmt!, json.values);
+        try {
+            const rows: Record<string, unknown>[] = [];
+            while (statement.step()) {
+                rows.push(statement.getAsObject());
+            }
+            return rows;
+        } finally {
+            statement.free();
         }
     }
 
-    /** True when a media name is still referenced by any project/shape/background row */
+    /** True when a media name is still referenced by any project/shape/background row. Fails closed on DB error. */
     private mediaInUse(name: string): boolean {
-        const queryFindFileInProjects: QueryJson = {
-            stmt: 'select ID from PROJECTS where json like ? or thumbnail like ?',
-            values: [`%${name}%`, `%${name}%`],
-        };
-        if (this.query(queryFindFileInProjects).length > 0) {
+        try {
+            const likePattern = `%${escapeLike(name)}%`;
+            const queryFindFileInProjects: QueryJson = {
+                stmt: "select ID from PROJECTS where json like ? ESCAPE '\\' or thumbnail like ? ESCAPE '\\'",
+                values: [likePattern, likePattern],
+            };
+            if (this.queryStrict(queryFindFileInProjects).length > 0) {
+                return true;
+            }
+
+            const queryFindFileInUsershapes: QueryJson = {
+                stmt: 'select MD5 from USERSHAPES where MD5 = ? or ALTMD5 = ?',
+                values: [name, name],
+            };
+            if (this.queryStrict(queryFindFileInUsershapes).length > 0) {
+                return true;
+            }
+
+            const queryFindFileInUserbkgs: QueryJson = {
+                stmt: 'select MD5 from USERBKGS where MD5 = ? or ALTMD5 = ?',
+                values: [name, name],
+            };
+            if (this.queryStrict(queryFindFileInUserbkgs).length > 0) {
+                return true;
+            }
+
+            return false;
+        } catch (e) {
+            debugLog('mediaInUse: query failed, failing closed to protect asset:', name, e);
             return true;
         }
-
-        const queryFindFileInUsershapes: QueryJson = {
-            stmt: 'select MD5 from USERSHAPES where MD5 = ? or ALTMD5 = ?',
-            values: [name, name],
-        };
-        if (this.query(queryFindFileInUsershapes).length > 0) {
-            return true;
-        }
-
-        const queryFindFileInUserbkgs: QueryJson = {
-            stmt: 'select MD5 from USERBKGS where MD5 = ? or ALTMD5 = ?',
-            values: [name, name],
-        };
-        if (this.query(queryFindFileInUserbkgs).length > 0) {
-            return true;
-        }
-
-        return false;
     }
 
     cleanProjectFiles(fileType: string): void {
@@ -332,8 +456,8 @@ export class DatabaseManager {
         const names = new Set<string>();
 
         const queryListAllFilesWithExtension: QueryJson = {
-            stmt: `select MD5 FROM PROJECTFILES WHERE MD5 LIKE ?`,
-            values: [`%.${fileType}`],
+            stmt: "select MD5 FROM PROJECTFILES WHERE MD5 LIKE ? ESCAPE '\\'",
+            values: [`%.${escapeLike(fileType)}`],
         };
         for (const row of this.query(queryListAllFilesWithExtension)) {
             if (row.MD5) names.add(row.MD5 as string);
@@ -372,13 +496,12 @@ export class DatabaseManager {
      * storage is off or the name is unsafe.
      */
     private mediaFilePath(name: string): string | null {
-        if (!this.mediaDirectory || !name) return null;
-        const base = path.basename(name);
-        if (base !== name || base === '.' || base === '..') return null;
-        return path.join(this.mediaDirectory, base);
+        if (!this.mediaDirectory || !isSafeMediaName(name)) return null;
+        return path.join(this.mediaDirectory, path.basename(name));
     }
 
-    removeProjectFile(fileMD5: string): void {
+    removeProjectFile(fileMD5: string): boolean {
+        if (!isSafeMediaName(fileMD5)) return false;
         // Remove the file copy (if file-backed) and any legacy DB row.
         const filePath = this.mediaFilePath(fileMD5);
         if (filePath && fs.existsSync(filePath)) {
@@ -387,6 +510,7 @@ export class DatabaseManager {
             }
         }
         this.deleteProjectFileRow(fileMD5);
+        return true;
     }
 
     /** Delete only the PROJECTFILES row (shared by removal and migration). */
@@ -399,6 +523,7 @@ export class DatabaseManager {
      * block the main process); legacy in-DB base64 row otherwise.
      */
     async readProjectFile(fileMD5: string): Promise<string | null> {
+        if (!isSafeMediaName(fileMD5)) return null;
         const filePath = this.mediaFilePath(fileMD5);
         if (filePath) {
             try {
@@ -423,15 +548,17 @@ export class DatabaseManager {
     }
 
     saveToProjectFiles(fileMD5: string, content: string): boolean {
-        // File-backed write first; falls back to a DB row on any failure so a
+        if (!isSafeMediaName(fileMD5)) {
+            debugLog('saveToProjectFiles: rejected unsafe media name:', fileMD5);
+            return false;
+        }
+        // File-backed write first; falls back to a DB row on legitimate disk error so a
         // broken media directory can never lose data.
         const filePath = this.mediaFilePath(fileMD5);
         if (filePath) {
             try {
                 const buffer = Buffer.from(content, 'base64');
-                const tmpPath = filePath + '.tmp';
-                fs.writeFileSync(tmpPath, buffer);
-                fs.renameSync(tmpPath, filePath);
+                writeFileAtomicSync(filePath, buffer);
                 return true;
             } catch (e) {
                 debugLog('saveToProjectFiles: file write failed, storing in DB instead:', fileMD5, e);

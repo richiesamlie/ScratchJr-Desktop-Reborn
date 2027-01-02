@@ -67,10 +67,22 @@ var STATIC_ASSET_REGEX = /\.(wasm|svg|png|jpg|jpeg|gif|wav|webm|mp3|ogg|woff|wof
 // Cache-First for static media and WASM; Network-First for HTML/JS/JSON (with offline fallback)
 self.addEventListener('fetch', function (/** @type {any} */ event) {
   if (event.request.method !== 'GET') return;
-  var url = event.request.url;
-  if (!url.startsWith('http') || url.includes('tauri.localhost') || url.startsWith('ipc:')) return;
+  /** @type {URL} */
+  var parsedUrl;
+  try {
+    parsedUrl = new URL(event.request.url);
+  } catch (_) {
+    return;
+  }
+  if (
+    (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:')
+    || parsedUrl.origin !== self.location.origin
+    || parsedUrl.hostname === 'tauri.localhost'
+  ) {
+    return;
+  }
 
-  var isStaticAsset = STATIC_ASSET_REGEX.test(url);
+  var isStaticAsset = STATIC_ASSET_REGEX.test(parsedUrl.pathname);
 
   if (isStaticAsset) {
     // Cache-First for static media & wasm binaries
@@ -78,7 +90,7 @@ self.addEventListener('fetch', function (/** @type {any} */ event) {
       caches.match(event.request).then(function (cached) {
         if (cached) return cached;
         return fetch(event.request).then(function (networkResponse) {
-          if (networkResponse && networkResponse.status === 200) {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
             var responseToCache = networkResponse.clone();
             caches.open(CACHE_NAME).then(function (cache) {
               cache.put(event.request, responseToCache);
@@ -95,7 +107,7 @@ self.addEventListener('fetch', function (/** @type {any} */ event) {
   event.respondWith(
     fetch(event.request)
       .then(function (networkResponse) {
-        if (networkResponse && networkResponse.status === 200) {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
           var responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then(function (cache) {
             cache.put(event.request, responseToCache);

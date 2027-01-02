@@ -28,6 +28,11 @@ if (bridge && typeof bridge.onDatabaseRestored === 'function') {
         window.location.href = 'index.html?back=yes';
     });
 }
+if (bridge && typeof bridge.onDatabaseCorruptedReset === 'function') {
+    bridge.onDatabaseCorruptedReset(function() {
+        window.location.href = 'index.html?back=yes';
+    });
+}
 
 
 
@@ -423,8 +428,9 @@ class ElectronDesktopInterface {
     /** @param {() => void} callback */
     onAppClose(callback) {
         if (bridge.onAppClose) {
-            bridge.onAppClose(callback);
+            return bridge.onAppClose(callback);
         }
+        return undefined;
     }
 
     sendAppClosedAcked() {
@@ -436,36 +442,49 @@ class ElectronDesktopInterface {
     /** @param {() => void} callback */
     onDatabaseRestored(callback) {
         if (bridge.onDatabaseRestored) {
-            bridge.onDatabaseRestored(callback);
+            return bridge.onDatabaseRestored(callback);
         }
+        return undefined;
+    }
+
+    /** @param {() => void} callback */
+    onDatabaseCorruptedReset(callback) {
+        if (bridge.onDatabaseCorruptedReset) {
+            return bridge.onDatabaseCorruptedReset(callback);
+        }
+        return undefined;
     }
 
     /** @param {(action: string) => void} callback */
     onKeyboardShortcut(callback) {
         if (bridge.onKeyboardShortcut) {
-            bridge.onKeyboardShortcut(callback);
+            return bridge.onKeyboardShortcut(callback);
         }
+        return undefined;
     }
 
     /** @param {() => void} callback */
     onImportProjectRequest(callback) {
         if (bridge.onImportProjectRequest) {
-            bridge.onImportProjectRequest(callback);
+            return bridge.onImportProjectRequest(callback);
         }
+        return undefined;
     }
 
     /** @param {() => void} callback */
     onExportProjectRequest(callback) {
         if (bridge.onExportProjectRequest) {
-            bridge.onExportProjectRequest(callback);
+            return bridge.onExportProjectRequest(callback);
         }
+        return undefined;
     }
 
     /** @param {() => void} callback */
     onExportStageRequest(callback) {
         if (bridge.onExportStageRequest) {
-            bridge.onExportStageRequest(callback);
+            return bridge.onExportStageRequest(callback);
         }
+        return undefined;
     }
 
 } // class ElectronDesktopInterface

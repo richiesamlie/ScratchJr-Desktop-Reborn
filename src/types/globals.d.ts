@@ -91,19 +91,20 @@ interface IpcBridge {
     sendAppClosedAcked(): void;
 
     // ---- Stage image export & project import ----
-    onImportProjectRequest?(callback: () => void): void;
+    onImportProjectRequest?(callback: () => void): void | (() => void);
     importProjectRequestCallback?: () => void;
-    onExportProjectRequest(callback: () => void): void;
+    onExportProjectRequest(callback: () => void): void | (() => void);
     /** Resolves with the saved file path, or null when cancelled/failed */
     sendExportedSjr(dataB64: string, suggestedName: string): Promise<string | null>;
-    onExportStageRequest(callback: () => void): void;
+    onExportStageRequest(callback: () => void): void | (() => void);
     /** Resolves with the saved file path, or null when cancelled/failed */
     sendExportedPng(dataUrl: string, suggestedName: string): Promise<string | null>;
 
     // ---- Event listeners (main → renderer push) ----
-    onDatabaseRestored(callback: () => void): void;
-    onKeyboardShortcut(callback: (action: string) => void): void;
-    onAppClose(callback: () => void): void;
+    onDatabaseRestored(callback: () => void): void | (() => void);
+    onDatabaseCorruptedReset?(callback: () => void): void | (() => void);
+    onKeyboardShortcut(callback: (action: string) => void): void | (() => void);
+    onAppClose(callback: () => void): void | (() => void);
 }
 
 /**
